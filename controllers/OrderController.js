@@ -9,7 +9,7 @@ const OrderController = {
         if (!req.session.user) return res.status(401).send('Unauthorized');
         const userId = req.session.user.id;
 
-        // Load cart items
+        // Load cart items and snapshot to session.pendingPayment
         Cart.getAllByUser(userId, (err, cartItems) => {
             if (err) {
                 console.error('Cart.getAllByUser error:', err);
@@ -20,98 +20,21 @@ const OrderController = {
                 return res.redirect('/cart');
             }
 
-            // Build orderItems expected by Order model
-            const orderItems = cartItems.map(it => ({
-                productId: Number(it.productId),
-                quantity: Number(it.quantity),
-                priceEach: Number(it.price)
+            const items = (cartItems || []).map(r => ({
+                productId: Number(r.productId),
+                quantity: Number(r.quantity),
+                price: Number(r.price || 0)
             }));
 
-            // Create order (model handles transactional inserts and stock adjustments)
-            Order.createOrder(userId, orderItems, (createErr, maybeOrderId, maybeTotal) => {
-                if (createErr) {
-                    console.error('Order.createOrder error:', createErr);
-                    return res.status(500).send('Database error');
-                }
+            const total = items.reduce((sum, i) => sum + (Number(i.price) * Number(i.quantity)), 0);
 
-                // Normalize returned orderId
-                let orderId = null;
-                if (typeof maybeOrderId === 'number') {
-                    orderId = maybeOrderId;
-                } else if (maybeOrderId && typeof maybeOrderId === 'object') {
-                    orderId = maybeOrderId.insertId || maybeOrderId.orderId || maybeOrderId.id || null;
-                } else if (typeof maybeTotal === 'number' && !maybeOrderId) {
-                    orderId = maybeTotal;
-                }
+            // Store snapshot in session for payment flow
+            req.session.pendingPayment = {
+                items,
+                total
+            };
 
-                if (!orderId) {
-                    console.error('confirmCheckout: missing orderId', { maybeOrderId, maybeTotal });
-                    return res.status(500).send('Failed to create order');
-                }
-
-                // Optional: mark order as Completed (model may already handle this)
-                Order.updateStatus(orderId, 'Completed', (updErr) => {
-                    if (updErr) {
-                        console.error('Order.updateStatus error after createOrder:', updErr);
-                        // continue flow even if status update fails
-                    }
-
-                    // Clear user's cart and render confirmation (do not redirect)
-                    Cart.clearByUser(userId, async (clearErr) => {
-                        if (clearErr) console.error('Cart.clearByUser error after order:', clearErr);
-
-                        // Determine total for view
-                        const total = Number(maybeTotal || 0);
-
-                        // Enrich orderItems with productName and image from products table
-                        try {
-                            await Promise.all(orderItems.map(it => new Promise(resolve => {
-                                const pid = Number(it.productId);
-                                if (!pid) return resolve();
-                                db.query('SELECT productName, image FROM products WHERE id = ?', [pid], (qErr, rows) => {
-                                    if (!qErr && Array.isArray(rows) && rows[0]) {
-                                        it.productName = rows[0].productName;
-                                        it.image = rows[0].image;
-                                    } else {
-                                        // leave existing fields or set null fallback
-                                        it.productName = it.productName || null;
-                                        it.image = it.image || null;
-                                    }
-                                    resolve();
-                                });
-                            })));
-                        } catch (e) {
-                            console.error('Error enriching order items:', e);
-                        }
-
-                        // Check if a review exists for this order for this user
-                        let reviewExists = false;
-                        try {
-                            reviewExists = await new Promise((resolve) => {
-                                Review.existsForOrder(orderId, userId, (revErr, exists) => {
-                                    if (revErr) {
-                                        console.error('Review.existsForOrder error:', revErr);
-                                        return resolve(false);
-                                    }
-                                    return resolve(Boolean(exists));
-                                });
-                            });
-                        } catch (e) {
-                            console.error('Unexpected error checking review existence:', e);
-                            reviewExists = false;
-                        }
-
-                        return res.render('checkoutconfirm', {
-                            orderCompleted: true,
-                            order: { id: orderId, total_price: total },
-                            items: orderItems,
-                            total: total,
-                            reviewExists: Boolean(reviewExists),
-                            user: req.session.user
-                        });
-                    });
-                });
-            });
+            return res.redirect('/payment');
         });
     },
 
@@ -356,6 +279,68 @@ const OrderController = {
                 });
             });
         });
+    },
+
+    // Helper to finalize an order for API flows (e.g., PayPal capture)
+    // Returns a Promise that resolves with { orderId, total }
+    finalizeOrder(req) {
+        return new Promise((resolve, reject) => {
+            if (!req.session.user) return reject(new Error('Unauthorized'));
+            const userId = req.session.user.id;
+
+            // Load cart items
+            Cart.getAllByUser(userId, (err, cartItems) => {
+                if (err) return reject(err);
+
+                if (!cartItems || cartItems.length === 0) {
+                    return reject(new Error('Cart is empty'));
+                }
+
+                const orderItems = cartItems.map(it => ({
+                    productId: Number(it.productId),
+                    quantity: Number(it.quantity),
+                    priceEach: Number(it.price)
+                }));
+
+                Order.createOrder(userId, orderItems, (createErr, maybeOrderId, maybeTotal) => {
+                    if (createErr) return reject(createErr);
+
+                    let orderId = null;
+                    if (typeof maybeOrderId === 'number') {
+                        orderId = maybeOrderId;
+                    } else if (maybeOrderId && typeof maybeOrderId === 'object') {
+                        orderId = maybeOrderId.insertId || maybeOrderId.orderId || maybeOrderId.id || null;
+                    } else if (typeof maybeTotal === 'number' && !maybeOrderId) {
+                        orderId = maybeTotal;
+                    }
+
+                    if (!orderId) return reject(new Error('Failed to create order'));
+
+                    // Optionally update status
+                    Order.updateStatus(orderId, 'Completed', (updErr) => {
+                        if (updErr) console.error('Order.updateStatus error after createOrder (finalizeOrder):', updErr);
+
+                        // Clear cart then resolve
+                        Cart.clearByUser(userId, (clearErr) => {
+                            if (clearErr) console.error('Cart.clearByUser error after finalizeOrder:', clearErr);
+
+                            // Clear any pendingPayment in session if present
+                            try { delete req.session.pendingPayment; } catch (e) {}
+
+                            const total = Number(maybeTotal || 0);
+                            return resolve({ orderId, total });
+                        });
+                    });
+                });
+            });
+        });
+    },
+
+    // Called after successful external payment (PayPal, NETS)
+    // Creates the order in DB, clears cart and pendingPayment, and returns { orderId, total }
+    finalizePaidOrder(req) {
+        // Reuse existing finalizeOrder helper to avoid duplication
+        return this.finalizeOrder(req);
     },
 
 };

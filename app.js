@@ -2,6 +2,7 @@ const express = require('express');
 const session = require('express-session');
 const flash = require('connect-flash');
 const multer = require('multer');
+const axios = require('axios');
 const app = express();
 const connection = require('./db');
 
@@ -16,6 +17,8 @@ const cartController = require('./controllers/CartController');
 const orderController = require('./controllers/OrderController');
 const ReviewController = require('./controllers/ReviewController');
 const FavoriteController = require('./controllers/FavoriteController');
+const paypal = require('./services/paypal');
+const nets = require('./services/nets');
 
 // Set up multer for file uploads
 const storage = multer.diskStorage({
@@ -34,6 +37,9 @@ app.set('view engine', 'ejs');
 app.use(express.static('public'));
 // enable form processing
 app.use(express.urlencoded({ extended: false }));
+
+// enable JSON parsing (PayPal fetch() sends JSON)
+app.use(express.json());
 
 // Session middleware
 app.use(session({
@@ -173,6 +179,155 @@ app.post('/checkoutconfirm', checkAuthenticated, orderController.confirmCheckout
 
 // Confirmation page showing saved order
 app.get('/checkoutconfirm/:orderId', checkAuthenticated, orderController.showCheckoutConfirm);
+
+// Payment selection page
+app.get('/payment', checkAuthenticated, (req, res) => {
+    if (!req.session.pendingPayment) {
+        req.flash('error', 'No pending payment found');
+        return res.redirect('/checkout');
+    }
+
+    const total = req.session.pendingPayment.total;
+    res.render('payment', { total: total, user: req.session.user });
+});
+
+// NETS: generate QR (protected)
+app.post('/generateNETSQR', checkAuthenticated, (req, res) => {
+    if (!req.session.pendingPayment) {
+        req.flash('error', 'No pending payment found');
+        return res.redirect('/checkout');
+    }
+
+    // nets.generateQrCode expects req.body.cartTotal
+    req.body.cartTotal = req.session.pendingPayment.total;
+    return nets.generateQrCode(req, res);
+});
+
+// NETS: success callback - finalize order and redirect
+app.get('/nets-qr/success', checkAuthenticated, async (req, res) => {
+    try {
+        const { orderId } = await orderController.finalizePaidOrder(req);
+        return res.redirect(`/checkoutconfirm/${orderId}`);
+    } catch (err) {
+        console.error('Error finalizing order after NETS success:', err);
+        req.flash('error', 'Payment failed');
+        return res.redirect('/checkout');
+    }
+});
+
+// NETS: fail callback - redirect to checkout with error
+app.get('/nets-qr/fail', checkAuthenticated, (req, res) => {
+    req.flash('error', 'Payment failed');
+    return res.redirect('/checkout');
+});
+
+// SSE endpoint for NETS payment status polling
+app.get('/sse/payment-status/:txnRetrievalRef', async (req, res) => {
+    res.set({
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        'Connection': 'keep-alive'
+    });
+
+    const txnRetrievalRef = req.params.txnRetrievalRef;
+    let pollCount = 0;
+    const maxPolls = 60; // 5 minutes if polling every 5s
+    let frontendTimeoutStatus = 0;
+
+    const interval = setInterval(async () => {
+        pollCount++;
+
+        try {
+            const response = await axios.post(
+                'https://sandbox.nets.openapipaas.com/api/v1/common/payments/nets-qr/query',
+                { txn_retrieval_ref: txnRetrievalRef, frontend_timeout_status: frontendTimeoutStatus },
+                {
+                    headers: {
+                        'api-key': process.env.API_KEY,
+                        'project-id': process.env.PROJECT_ID,
+                        'Content-Type': 'application/json'
+                    }
+                }
+            );
+
+            console.log('Polling response:', response.data);
+            res.write(`data: ${JSON.stringify(response.data)}\n\n`);
+
+            const resData = response.data.result && response.data.result.data;
+
+            if (resData && resData.response_code == '00' && resData.txn_status === 1) {
+                res.write(`data: ${JSON.stringify({ success: true })}\n\n`);
+                clearInterval(interval);
+                res.end();
+            } else if (frontendTimeoutStatus == 1 && resData && (resData.response_code !== '00' || resData.txn_status === 2)) {
+                res.write(`data: ${JSON.stringify({ fail: true, ...resData })}\n\n`);
+                clearInterval(interval);
+                res.end();
+            }
+
+        } catch (err) {
+            clearInterval(interval);
+            res.write(`data: ${JSON.stringify({ error: err.message })}\n\n`);
+            res.end();
+        }
+
+        if (pollCount >= maxPolls) {
+            clearInterval(interval);
+            frontendTimeoutStatus = 1;
+            res.write(`data: ${JSON.stringify({ fail: true, error: 'Timeout' })}\n\n`);
+            res.end();
+        }
+    }, 5000);
+
+    req.on('close', () => {
+        clearInterval(interval);
+    });
+});
+
+// PayPal API: create order
+app.post('/api/paypal/create-order', checkAuthenticated, async (req, res) => {
+    try {
+        const amount = req.session.pendingPayment && req.session.pendingPayment.total;
+        if (!amount) return res.status(400).json({ error: 'No pending payment amount' });
+
+        const order = await paypal.createOrder(String(amount));
+        const id = order && (order.id || order[0] && order[0].id);
+        return res.json({ id });
+    } catch (err) {
+        console.error('Error creating PayPal order:', err);
+        return res.status(500).json({ error: 'PayPal create order failed' });
+    }
+});
+
+// PayPal API: capture order
+app.post('/api/paypal/capture-order', checkAuthenticated, async (req, res) => {
+    try {
+        const orderID = req.body.orderID || req.body.orderId || req.body.id || req.body.orderID;
+        if (!orderID) return res.status(400).json({ error: 'Missing orderID' });
+
+        const capture = await paypal.captureOrder(orderID);
+
+        // Determine success from PayPal capture response
+        const success = capture && (capture.status === 'COMPLETED' || (capture.purchase_units && capture.purchase_units[0] && capture.purchase_units[0].payments && capture.purchase_units[0].payments.captures && capture.purchase_units[0].payments.captures[0] && capture.purchase_units[0].payments.captures[0].status === 'COMPLETED'));
+
+        if (success) {
+            // finalize order using OrderController helper
+            try {
+                const { orderId } = await orderController.finalizePaidOrder(req);
+                return res.json({ success: true, redirect: `/checkoutconfirm/${orderId}` });
+            } catch (finalizeErr) {
+                console.error('Error finalizing order after PayPal capture:', finalizeErr);
+                return res.status(500).json({ success: false, error: 'Failed to finalize order' });
+            }
+        } else {
+            console.error('PayPal capture failed:', capture);
+            return res.json({ success: false });
+        }
+    } catch (err) {
+        console.error('Error capturing PayPal order:', err);
+        return res.status(500).json({ error: 'PayPal capture failed' });
+    }
+});
 
 // Invoice view for a specific order (user must be authenticated)
 app.get('/invoice/:orderId', checkAuthenticated, orderController.viewOrder);
