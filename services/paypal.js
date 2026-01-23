@@ -1,5 +1,5 @@
 const fetch = require('node-fetch');
-require('dotenv').config();
+
 
 const PAYPAL_CLIENT = process.env.PAYPAL_CLIENT_ID;
 const PAYPAL_SECRET = process.env.PAYPAL_CLIENT_SECRET;
