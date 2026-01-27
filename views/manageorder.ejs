@@ -157,6 +157,7 @@
                 <th>Date</th>
                 <th>Total Price</th>
                 <th class="text-center">Status</th>
+                <th class="text-center">Refund</th>
                 <th class="text-end">Actions</th>
               </tr>
             </thead>
@@ -201,6 +202,28 @@
                       </div>
                     </td>
 
+                    <td class="text-center">
+                      <% if (order.refundApproved) { %>
+                          <span class="badge bg-success text-white">Approved $<%= Number(order.refund_amount || order.refundAmount || order.refundProviderAmount || 0).toFixed(2) %></span>
+                        <% } else if (order.refund_requested || order.refundRequested) { %>
+                          <div class="d-flex flex-column align-items-center gap-1">
+                            <div class="d-flex align-items-center gap-2">
+                              <span class="badge bg-warning text-dark">Requested $<%= Number(order.refund_amount || order.refundAmount || order.refundProviderAmount || 0).toFixed(2) %></span>
+                              <button type="button" class="btn btn-sm btn-primary" onclick="postApprove('<%= order.id %>')">Approve</button>
+                            </div>
+                            <% if (order.refundReason) { %>
+                              <div class="small text-muted text-truncate" style="max-width:320px;">Reason: <%= order.refundReason %></div>
+                            <% } %>
+
+                            <% if (order.refundProvider) { %>
+                              <div class="small text-muted mt-1">Provider: <strong><%= order.refundProvider %></strong> — <%= order.refundProviderStatus || 'Unknown' %> $<%= Number(order.refundProviderAmount || 0).toFixed(2) %></div>
+                            <% } %>
+                          </div>
+                        <% } else { %>
+                          <span class="text-muted">—</span>
+                        <% } %>
+                    </td>
+
                     <td class="text-end">
                       <div class="d-flex justify-content-end gap-2 align-items-center mobile-stack">
                         <a href="/manageOrders/<%= order.id %>" class="btn btn-view btn-sm">
@@ -227,6 +250,21 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    function postApprove(orderId) {
+      try {
+        const f = document.createElement('form');
+        f.method = 'POST';
+        f.action = '/manageOrders/' + encodeURIComponent(orderId) + '/refund-approve';
+        // append a CSRF token or hidden inputs here if needed in future
+        document.body.appendChild(f);
+        f.submit();
+      } catch (e) {
+        console.error('Failed to submit refund-approve form', e);
+        alert('Failed to send approve request');
+      }
+    }
+  </script>
   <%- include("./partials/footer") %>
 </body>
 </html>

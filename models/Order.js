@@ -88,7 +88,7 @@ const Order = {
     // Get all orders for admin
     getAll(callback) {
         const sql = `
-            SELECT o.id, o.users_id, o.total_price, o.order_date, o.status, u.username
+            SELECT o.*, u.username
             FROM orders o
             LEFT JOIN users u ON o.users_id = u.id
             ORDER BY o.id ASC
@@ -103,7 +103,7 @@ const Order = {
     // callback(err, { order: {...}, items: [...] })
     getById(orderId, callback) {
         const orderSql = `
-            SELECT o.id, o.users_id, o.total_price, o.order_date, o.status, u.username
+            SELECT o.*, u.username
             FROM orders o
             JOIN users u ON o.users_id = u.id
             WHERE o.id = ?
@@ -150,6 +150,11 @@ const Order = {
                     order_date: o.order_date,
                     status: o.status
                 };
+
+                // include refund information if present
+                if (typeof o.refund_requested !== 'undefined') orderObj.refundRequested = Boolean(o.refund_requested);
+                if (typeof o.refund_approved !== 'undefined') orderObj.refundApproved = Boolean(o.refund_approved);
+                if (typeof o.refund_amount !== 'undefined') orderObj.refundAmount = Number(o.refund_amount || 0);
 
                 return callback(null, { order: orderObj, items });
             });
@@ -214,14 +219,140 @@ const Order = {
     // callback(err, rows) where rows contain: id, users_id, total_price, order_date, status
     getByUserId(userId, callback) {
         const sql = `
-            SELECT id, users_id, total_price, order_date, status
-            FROM orders
+            SELECT o.*
+            FROM orders o
             WHERE users_id = ?
             ORDER BY order_date DESC
         `;
         db.query(sql, [userId], (err, rows) => {
             if (err) return callback(err);
             return callback(null, rows);
+        });
+    }
+,
+
+    // User requests a refund for an order (marks refund_requested and records amount)
+    requestRefund(orderId, amount, callback) {
+        // First, set the refund_requested flag. Some schemas may not have refund_amount column,
+        // so update it in a separate query and ignore missing-column errors.
+        const sqlFlag = 'UPDATE orders SET refund_requested = 1 WHERE id = ? AND refund_requested = 0';
+        db.query(sqlFlag, [orderId], (err, result) => {
+            if (err) return callback(err);
+
+            // Try to write refund_amount if the column exists. Ignore ER_BAD_FIELD_ERROR.
+            const sqlAmt = 'UPDATE orders SET refund_amount = ? WHERE id = ?';
+            db.query(sqlAmt, [amount || 0, orderId], (amtErr) => {
+                if (amtErr) {
+                    const isMissing = (amtErr && (amtErr.code === 'ER_BAD_FIELD_ERROR' || (amtErr.message && amtErr.message.toLowerCase().includes('unknown column'))));
+                    if (isMissing) {
+                        // Column doesn't exist — treat as non-fatal
+                        return callback(null, result);
+                    }
+                    return callback(amtErr);
+                }
+                return callback(null, result);
+            });
+        });
+    },
+
+    // Admin approves refund (marks refund_approved and sets status to Refunded)
+    approveRefund(orderId, callback) {
+        // Use a transaction: mark order refunded and restore product stock quantities
+        db.beginTransaction(txErr => {
+            if (txErr) return callback(txErr);
+
+            // Attempt primary update that sets refund flags and status.
+            const primarySql = 'UPDATE orders SET refund_approved = 1, refund_requested = 1, status = ? WHERE id = ? AND refund_approved = 0';
+            const doRestore = (result) => {
+                // If no rows affected, nothing to do
+                try {
+                    const affected = (result && result.affectedRows) ? result.affectedRows : 0;
+                    if (!affected) {
+                        return db.commit(commitErr => {
+                            if (commitErr) return db.rollback(() => callback(commitErr));
+                            return callback(null, result);
+                        });
+                    }
+                } catch (e) {
+                    // safety
+                }
+
+                // Fetch order items to restore stock
+                const itemsSql = 'SELECT products_id, quantity FROM orders_items WHERE orders_id = ?';
+                db.query(itemsSql, [orderId], (itemsErr, itemsRows) => {
+                    if (itemsErr) return db.rollback(() => callback(itemsErr));
+
+                    if (!itemsRows || itemsRows.length === 0) {
+                        return db.commit(commitErr2 => {
+                            if (commitErr2) return db.rollback(() => callback(commitErr2));
+                            return callback(null, result);
+                        });
+                    }
+
+                    let pending = itemsRows.length;
+                    itemsRows.forEach(item => {
+                        const qty = Number(item.quantity || 0);
+                        const pid = Number(item.products_id || item.product_id || 0);
+                        if (!pid || qty <= 0) {
+                            pending--;
+                            if (pending === 0) {
+                                return db.commit(commitErr3 => {
+                                    if (commitErr3) return db.rollback(() => callback(commitErr3));
+                                    return callback(null, result);
+                                });
+                            }
+                            return;
+                        }
+
+                        const updateSql = 'UPDATE products SET quantity = quantity + ? WHERE id = ?';
+                        db.query(updateSql, [qty, pid], (updErr) => {
+                            if (updErr) {
+                                console.error('Failed to restore product stock for productId', pid, updErr);
+                                // continue restoring other items but mark error
+                            }
+                            pending--;
+                            if (pending === 0) {
+                                return db.commit(commitErr4 => {
+                                    if (commitErr4) return db.rollback(() => callback(commitErr4));
+                                    return callback(null, result);
+                                });
+                            }
+                        });
+                    });
+                });
+            };
+
+            const isMissingColumn = (err) => err && (err.code === 'ER_BAD_FIELD_ERROR' || (err.message && err.message.toLowerCase().includes('unknown column')));
+
+            db.query(primarySql, ['Refunded', orderId], (err, result) => {
+                if (err) {
+                    // If schema doesn't have refund_approved or refund_requested, try fallbacks.
+                    if (isMissingColumn(err)) {
+                        // First fallback: set refund_requested and status (if refund_requested exists)
+                        const fallbackSql1 = 'UPDATE orders SET refund_requested = 1, status = ? WHERE id = ?';
+                        db.query(fallbackSql1, ['Refunded', orderId], (ferr1, fres1) => {
+                            if (ferr1) {
+                                if (isMissingColumn(ferr1)) {
+                                    // Final fallback: only update status
+                                    const fallbackSql2 = 'UPDATE orders SET status = ? WHERE id = ?';
+                                    db.query(fallbackSql2, ['Refunded', orderId], (ferr2, fres2) => {
+                                        if (ferr2) return db.rollback(() => callback(ferr2));
+                                        return doRestore(fres2);
+                                    });
+                                } else {
+                                    return db.rollback(() => callback(ferr1));
+                                }
+                            } else {
+                                return doRestore(fres1);
+                            }
+                        });
+                    } else {
+                        return db.rollback(() => callback(err));
+                    }
+                } else {
+                    return doRestore(result);
+                }
+            });
         });
     }
 };

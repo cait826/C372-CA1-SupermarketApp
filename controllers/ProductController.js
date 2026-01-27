@@ -1,6 +1,7 @@
 const Product = require('../models/Product');
 const Review = require('../models/Review');
 const Favorite = require('../models/Favorite');
+const db = require('../db');
 
 const ProductController = {
     // List all products and render the appropriate view
@@ -36,19 +37,66 @@ const ProductController = {
                 .then(() => {
                     const isAdmin = req.session && req.session.user && req.session.user.role === 'admin';
                     if (isAdmin) {
-                        res.render('inventory', { products: prods, user: req.session.user });
-                    } else {
-                        res.render('shopping', { products: prods, user: req.session.user || null });
+                        return res.render('inventory', { products: prods, user: req.session.user });
                     }
+
+                    // For normal users, also load recent orders to show on shopping page
+                    const user = req.session && req.session.user ? req.session.user : null;
+                    if (!user) {
+                        return res.render('shopping', { products: prods, user: null, orders: [], refunds: [] });
+                    }
+
+                    const Order = require('../models/Order');
+                    Order.getByUserId(user.id, (oErr, orders) => {
+                        if (oErr) {
+                            console.error('Order.getByUserId error in ProductController.list:', oErr);
+                            return res.render('shopping', { products: prods, user: user, orders: [], refunds: [] });
+                        }
+
+                        const userOrders = Array.isArray(orders) ? orders : [];
+                        // normalize refund fields
+                        userOrders.forEach(o => {
+                            o.refundRequested = Boolean(o.refund_requested || o.refundRequested);
+                            o.refundApproved = Boolean(o.refund_approved || o.refundApproved);
+                            o.refundAmount = Number(o.refund_amount || o.refundAmount || 0);
+                            try {
+                                if (req.session && Array.isArray(req.session.pendingRefunds) && req.session.pendingRefunds.includes(Number(o.id))) {
+                                    o.refundRequested = true;
+                                }
+                            } catch (e) {}
+                        });
+
+                        // load refund_request transactions for this user
+                        const sql = `SELECT t.*, o.total_price, o.order_date FROM transactions t LEFT JOIN orders o ON t.order_id = o.id WHERE t.users_id = ? AND t.payment_provider = 'refund_request' ORDER BY t.id DESC`;
+                        db.query(sql, [user.id], (txErr, txRows) => {
+                            if (txErr) {
+                                console.error('Failed to load refund transactions for shopping page:', txErr);
+                                return res.render('shopping', { products: prods, user: user, orders: userOrders, refunds: [] });
+                            }
+
+                            const refunds = (txRows || []).map(r => ({
+                                id: r.id,
+                                order_id: r.order_id,
+                                amount: Number(r.amount || 0),
+                                status: r.status || 'Requested',
+                                reason: r.reason || r.provider_payer_id || null,
+                                created_at: r.created_at || null,
+                                order_total: Number(r.total_price || 0),
+                                order_date: r.order_date
+                            }));
+
+                            return res.render('shopping', { products: prods, user: user, orders: userOrders, refunds: refunds });
+                        });
+                    });
                 })
                 .catch((e) => {
                     console.error('Error loading product meta:', e);
                     const isAdmin = req.session && req.session.user && req.session.user.role === 'admin';
                     if (isAdmin) {
-                        res.render('inventory', { products: prods, user: req.session.user });
-                    } else {
-                        res.render('shopping', { products: prods, user: req.session.user || null });
+                        return res.render('inventory', { products: prods, user: req.session.user });
                     }
+                    const user = req.session && req.session.user ? req.session.user : null;
+                    return res.render('shopping', { products: prods, user: user, orders: [] });
                 });
         });
     },
@@ -150,10 +198,40 @@ const ProductController = {
             Product.getAll((err, products) => {
                 if (err) return res.status(500).send('Database error');
                 if (isAdmin) {
-                    res.render('inventory', { products, user: req.session.user, selectedCategory: 'All' });
-                } else {
-                    res.render('shopping', { products, user: req.session.user || null, selectedCategory: 'All' });
+                    return res.render('inventory', { products, user: req.session.user, selectedCategory: 'All' });
                 }
+
+                const user = req.session && req.session.user ? req.session.user : null;
+                if (!user) return res.render('shopping', { products, user: null, selectedCategory: 'All', orders: [] });
+
+                const Order = require('../models/Order');
+                Order.getByUserId(user.id, (oErr, orders) => {
+                    if (oErr) {
+                        console.error('Order.getByUserId error in filterByCategory:', oErr);
+                        return res.render('shopping', { products, user: user, selectedCategory: 'All', orders: [], refunds: [] });
+                    }
+                    const userOrders = Array.isArray(orders) ? orders : [];
+                    userOrders.forEach(o => {
+                        o.refundRequested = Boolean(o.refund_requested || o.refundRequested);
+                        o.refundApproved = Boolean(o.refund_approved || o.refundApproved);
+                        o.refundAmount = Number(o.refund_amount || o.refundAmount || 0);
+                        try {
+                            if (req.session && Array.isArray(req.session.pendingRefunds) && req.session.pendingRefunds.includes(Number(o.id))) {
+                                o.refundRequested = true;
+                            }
+                        } catch (e) {}
+                    });
+
+                    const sql = `SELECT t.*, o.total_price, o.order_date FROM transactions t LEFT JOIN orders o ON t.order_id = o.id WHERE t.users_id = ? AND t.payment_provider = 'refund_request' ORDER BY t.id DESC`;
+                    db.query(sql, [user.id], (txErr, txRows) => {
+                        if (txErr) {
+                            console.error('Failed to load refund transactions for shopping page (filterAll):', txErr);
+                            return res.render('shopping', { products, user: user, selectedCategory: 'All', orders: userOrders, refunds: [] });
+                        }
+                        const refunds = (txRows || []).map(r => ({ id: r.id, order_id: r.order_id, amount: Number(r.amount || 0), status: r.status || 'Requested', reason: r.reason || r.provider_payer_id || null, created_at: r.created_at || null, order_total: Number(r.total_price || 0), order_date: r.order_date }));
+                        return res.render('shopping', { products, user: user, selectedCategory: 'All', orders: userOrders, refunds: refunds });
+                    });
+                });
             });
             return;
         }
@@ -161,10 +239,35 @@ const ProductController = {
         Product.getByCategory(category, (err, products) => {
             if (err) return res.status(500).send('Database error');
             if (isAdmin) {
-                res.render('inventory', { products, user: req.session.user, selectedCategory: category });
-            } else {
-                res.render('shopping', { products, user: req.session.user || null, selectedCategory: category });
+                return res.render('inventory', { products, user: req.session.user, selectedCategory: category });
             }
+
+            const user = req.session && req.session.user ? req.session.user : null;
+            if (!user) return res.render('shopping', { products, user: null, selectedCategory: category, orders: [] });
+
+            const Order = require('../models/Order');
+                Order.getByUserId(user.id, (oErr, orders) => {
+                    if (oErr) {
+                        console.error('Order.getByUserId error in filterByCategory:', oErr);
+                        return res.render('shopping', { products, user: user, selectedCategory: category, orders: [], refunds: [] });
+                    }
+                    const userOrders = Array.isArray(orders) ? orders : [];
+                    userOrders.forEach(o => {
+                        o.refundRequested = Boolean(o.refund_requested || o.refundRequested);
+                        o.refundApproved = Boolean(o.refund_approved || o.refundApproved);
+                        o.refundAmount = Number(o.refund_amount || o.refundAmount || 0);
+                    });
+
+                    const sql = `SELECT t.*, o.total_price, o.order_date FROM transactions t LEFT JOIN orders o ON t.order_id = o.id WHERE t.users_id = ? AND t.payment_provider = 'refund_request' ORDER BY t.id DESC`;
+                    db.query(sql, [user.id], (txErr, txRows) => {
+                        if (txErr) {
+                            console.error('Failed to load refund transactions for shopping page (filterCat):', txErr);
+                            return res.render('shopping', { products, user: user, selectedCategory: category, orders: userOrders, refunds: [] });
+                        }
+                        const refunds = (txRows || []).map(r => ({ id: r.id, order_id: r.order_id, amount: Number(r.amount || 0), status: r.status || 'Requested', reason: r.reason || r.provider_payer_id || null, created_at: r.created_at || null, order_total: Number(r.total_price || 0), order_date: r.order_date }));
+                        return res.render('shopping', { products, user: user, selectedCategory: category, orders: userOrders, refunds: refunds });
+                    });
+                });
         });
     },
 
@@ -178,10 +281,41 @@ const ProductController = {
 
             const isAdmin = req.session && req.session.user && req.session.user.role === 'admin';
             if (isAdmin) {
-                res.render('inventory', { products, user: req.session.user, searchQuery: query });
-            } else {
-                res.render('shopping', { products, user: req.session.user || null, searchQuery: query });
+                return res.render('inventory', { products, user: req.session.user, searchQuery: query });
             }
+
+            const user = req.session && req.session.user ? req.session.user : null;
+            if (!user) return res.render('shopping', { products, user: null, searchQuery: query, orders: [], refunds: [] });
+
+            const Order = require('../models/Order');
+            Order.getByUserId(user.id, (oErr, orders) => {
+                if (oErr) {
+                    console.error('Order.getByUserId error in search:', oErr);
+                    return res.render('shopping', { products, user: user, searchQuery: query, orders: [], refunds: [] });
+                }
+                const userOrders = Array.isArray(orders) ? orders : [];
+                userOrders.forEach(o => {
+                    o.refundRequested = Boolean(o.refund_requested || o.refundRequested);
+                    o.refundApproved = Boolean(o.refund_approved || o.refundApproved);
+                    o.refundAmount = Number(o.refund_amount || o.refundAmount || 0);
+                    try {
+                        if (req.session && Array.isArray(req.session.pendingRefunds) && req.session.pendingRefunds.includes(Number(o.id))) {
+                            o.refundRequested = true;
+                        }
+                    } catch (e) {}
+                });
+
+                const sql = `SELECT t.*, o.total_price, o.order_date FROM transactions t LEFT JOIN orders o ON t.order_id = o.id WHERE t.users_id = ? AND t.payment_provider = 'refund_request' ORDER BY t.id DESC`;
+                db.query(sql, [user.id], (txErr, txRows) => {
+                    if (txErr) {
+                        console.error('Failed to load refund transactions for shopping page (search):', txErr);
+                        return res.render('shopping', { products, user: user, searchQuery: query, orders: userOrders, refunds: [] });
+                    }
+
+                    const refunds = (txRows || []).map(r => ({ id: r.id, order_id: r.order_id, amount: Number(r.amount || 0), status: r.status || 'Requested', reason: r.reason || r.provider_payer_id || null, created_at: r.created_at || null, order_total: Number(r.total_price || 0), order_date: r.order_date }));
+                    return res.render('shopping', { products, user: user, searchQuery: query, orders: userOrders, refunds: refunds });
+                });
+            });
         });
     }
 };

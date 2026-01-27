@@ -29,6 +29,23 @@
       <p class="muted">A record of your past purchases and their current status.</p>
     </div>
 
+    <!-- Flash messages -->
+    <% if (typeof success !== 'undefined' && success && success.length) { %>
+      <% success.forEach(function(msg) { %>
+        <div class="alert alert-success">
+          <%= msg %>
+        </div>
+      <% }) %>
+    <% } %>
+
+    <% if (typeof error !== 'undefined' && error && error.length) { %>
+      <% error.forEach(function(msg) { %>
+        <div class="alert alert-danger">
+          <%= msg %>
+        </div>
+      <% }) %>
+    <% } %>
+
     <% if (!orders || orders.length === 0) { %>
       <div class="alert alert-info text-center">
         You have no order history yet.
@@ -69,9 +86,27 @@
                   </a>
 
                   <% if (!order.reviewExists) { %>
-                    <a href="/review/<%= order.id %>" class="btn btn-warning btn-sm ms-1">
-                      <i class="bi bi-star me-1"></i> Leave a Review
-                    </a>
+                    <% if (!order.refundRequested) { %>
+                      <a href="/review/<%= order.id %>" class="btn btn-warning btn-sm ms-1">
+                        <i class="bi bi-star me-1"></i> Leave a Review
+                      </a>
+                    <% } %>
+                  <% } %>
+
+                  <!-- Refund actions -->
+                  <% if (order.status === 'Completed' && !order.refundRequested) { %>
+                    <a href="/order/<%= order.id %>/request-refund" class="btn btn-outline-danger btn-sm ms-1">Request Refund</a>
+                  <% } else if (order.refundRequested && !order.refundApproved) { %>
+                    <a href="/refunds" class="badge bg-warning text-dark ms-2" style="text-decoration:none; padding:.45em .6em; border-radius:.6rem;">You have requested for a refund</a>
+                  <% } else if (order.refundApproved) { %>
+                    <span class="badge bg-success text-white ms-2">Refund Approved</span>
+                  <% } %>
+
+                  <!-- Pay now for unpaid orders -->
+                  <% if (order.status !== 'Completed') { %>
+                    <form action="/order/<%= order.id %>/pay" method="POST" style="display:inline-block;">
+                      <button class="btn btn-success btn-sm ms-1">Pay Now</button>
+                    </form>
                   <% } %>
 
                   <!-- mobile status badge -->

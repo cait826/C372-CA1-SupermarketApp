@@ -35,6 +35,7 @@
           <div class="mb-4">
             <div class="section-title">NETS</div>
             <form method="POST" action="/generateNETSQR">
+              <input type="hidden" name="cartTotal" value="<%= Number(total || 0).toFixed(2) %>" />
               <button type="submit" class="btn btn-outline-primary">Pay with NETS QR</button>
             </form>
           </div>
