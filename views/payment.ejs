@@ -23,22 +23,57 @@
           <div class="mb-3">
             <div class="muted small">Total payable amount</div>
             <div style="font-size:1.5rem; font-weight:700;">$<%= Number(total || 0).toFixed(2) %></div>
+            <% if (Number(pointsToUse || 0) > 0) { %>
+              <div class="small text-muted mt-1">
+                Points applied: <strong><%= Number(pointsToUse || 0) %></strong>
+                (Original: $<%= Number(originalTotal || 0).toFixed(2) %>)
+              </div>
+            <% } %>
+            <% if (Number(loyaltyPoints || 0) > 0) { %>
+              <div class="small text-muted">Your points balance: <strong><%= Number(loyaltyPoints || 0) %></strong></div>
+            <% } %>
           </div>
 
           <hr />
 
-          <div class="mb-4">
-            <div class="section-title">PayPal</div>
-            <div id="paypal-button-container"></div>
-          </div>
+          <% if (Number(total || 0) > 0) { %>
+            <div class="mb-4">
+              <div class="section-title">PayPal</div>
+              <div id="paypal-button-container"></div>
+            </div>
+          <% } %>
 
+          <% if (Number(total || 0) > 0) { %>
           <div class="mb-4">
-            <div class="section-title">NETS</div>
-            <form method="POST" action="/generateNETSQR">
-              <input type="hidden" name="cartTotal" value="<%= Number(total || 0).toFixed(2) %>" />
-              <button type="submit" class="btn btn-outline-primary">Pay with NETS QR</button>
+            <div class="section-title">Wallet</div>
+            <div class="mb-2 small text-muted">Your wallet balance: SGD <strong><%= typeof walletBalance !== 'undefined' ? walletBalance : '0.00' %></strong></div>
+            <form method="POST" action="/wallet/pay">
+              <button type="submit" class="btn btn-success" <%= Number(walletBalance || 0) < Number(total || 0) ? 'disabled' : '' %>>Pay with Wallet</button>
             </form>
+            <% if (Number(walletBalance || 0) < Number(total || 0)) { %>
+              <div class="small text-muted mt-1">Insufficient balance — top up first or use PayPal/NETS.</div>
+            <% } %>
           </div>
+          <% } %>
+
+          <% if (Number(total || 0) > 0) { %>
+            <div class="mb-4">
+              <div class="section-title">NETS</div>
+              <form method="POST" action="/generateNETSQR">
+                <input type="hidden" name="cartTotal" value="<%= Number(total || 0).toFixed(2) %>" />
+                <button type="submit" class="btn btn-outline-primary">Pay with NETS QR</button>
+              </form>
+            </div>
+          <% } %>
+
+          <% if (Number(total || 0) <= 0) { %>
+            <div class="mb-4">
+              <div class="section-title">Loyalty Points</div>
+              <form method="POST" action="/points/pay">
+                <button type="submit" class="btn btn-primary">Complete Order with Points</button>
+              </form>
+            </div>
+          <% } %>
 
           <div class="mt-3">
             <a href="/checkout" class="btn btn-link">Back to Checkout</a>
@@ -48,7 +83,9 @@
     </div>
   </div>
 
-  <script src="https://www.paypal.com/sdk/js?client-id=<%= process.env.PAYPAL_CLIENT_ID %>&currency=SGD"></script>
+  <% if (Number(total || 0) > 0) { %>
+    <script src="https://www.paypal.com/sdk/js?client-id=<%= process.env.PAYPAL_CLIENT_ID %>&currency=SGD"></script>
+  <% } %>
 
   <script>
     // Render PayPal buttons

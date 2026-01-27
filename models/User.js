@@ -63,6 +63,44 @@ const User = {
             if (err) return callback(err);
             callback(null, result);
         });
+    },
+
+    // Get loyalty points for a user (returns 0 if column missing)
+    getLoyaltyPoints: function(id, callback) {
+        const sql = 'SELECT loyalty_points FROM users WHERE id = ? LIMIT 1';
+        db.query(sql, [id], (err, results) => {
+            const isMissingColumn = err && (err.code === 'ER_BAD_FIELD_ERROR' || (err.message && err.message.toLowerCase().includes('unknown column')));
+            if (isMissingColumn) return callback(null, 0);
+            if (err) return callback(err);
+            const row = results && results[0];
+            return callback(null, Number(row && row.loyalty_points ? row.loyalty_points : 0));
+        });
+    },
+
+    // Add loyalty points (no-op if column missing)
+    addLoyaltyPoints: function(id, points, callback) {
+        const pts = Math.max(0, parseInt(points, 10) || 0);
+        if (!pts) return callback(null);
+        const sql = 'UPDATE users SET loyalty_points = loyalty_points + ? WHERE id = ?';
+        db.query(sql, [pts, id], (err, result) => {
+            const isMissingColumn = err && (err.code === 'ER_BAD_FIELD_ERROR' || (err.message && err.message.toLowerCase().includes('unknown column')));
+            if (isMissingColumn) return callback(null);
+            if (err) return callback(err);
+            return callback(null, result);
+        });
+    },
+
+    // Deduct loyalty points (no-op if column missing)
+    deductLoyaltyPoints: function(id, points, callback) {
+        const pts = Math.max(0, parseInt(points, 10) || 0);
+        if (!pts) return callback(null);
+        const sql = 'UPDATE users SET loyalty_points = GREATEST(loyalty_points - ?, 0) WHERE id = ?';
+        db.query(sql, [pts, id], (err, result) => {
+            const isMissingColumn = err && (err.code === 'ER_BAD_FIELD_ERROR' || (err.message && err.message.toLowerCase().includes('unknown column')));
+            if (isMissingColumn) return callback(null);
+            if (err) return callback(err);
+            return callback(null, result);
+        });
     }
 };
 

@@ -1,3 +1,4 @@
+require('dotenv').config();
 const express = require('express');
 const session = require('express-session');
 const flash = require('connect-flash');
@@ -21,6 +22,7 @@ const paypal = require('./services/paypal');
 const nets = require('./services/nets');
 const Transaction = require('./models/Transaction');
 const paymentController = require('./controllers/PaymentController');
+const walletController = require('./controllers/WalletController');
 
 // Set up multer for file uploads
 const storage = multer.diskStorage({
@@ -161,7 +163,29 @@ app.post('/login', (req, res) => {
 
 // User dashboard
 app.get('/user-dashboard', checkAuthenticated, (req, res) => {
-    res.render('user_dashboard', { user: req.session.user });
+    // Include wallet balance for the dashboard if Wallet model is available
+    try {
+        const Wallet = require('./models/Wallet');
+        Wallet.getBalance(Number(req.session.user.id), (wErr, balance) => {
+            if (wErr) {
+                console.error('Wallet.getBalance error (dashboard):', wErr);
+            }
+            User.getLoyaltyPoints(Number(req.session.user.id), (pErr, points) => {
+                if (pErr) console.error('User.getLoyaltyPoints error (dashboard):', pErr);
+                return res.render('user_dashboard', {
+                    user: req.session.user,
+                    walletBalance: Number((wErr ? 0 : balance) || 0).toFixed(2),
+                    loyaltyPoints: Number(points || 0)
+                });
+            });
+        });
+    } catch (e) {
+        console.debug('Wallet model not available for dashboard:', e);
+        User.getLoyaltyPoints(Number(req.session.user.id), (pErr, points) => {
+            if (pErr) console.error('User.getLoyaltyPoints error (dashboard):', pErr);
+            return res.render('user_dashboard', { user: req.session.user, walletBalance: 0, loyaltyPoints: Number(points || 0) });
+        });
+    }
 });
 
 // User order history
@@ -221,9 +245,46 @@ app.get('/payment', checkAuthenticated, (req, res) => {
         return res.redirect('/checkout');
     }
 
-    const total = req.session.pendingPayment.total;
-    res.render('payment', { total: total, user: req.session.user });
+    const total = Number(req.session.pendingPayment.total || 0);
+    const originalTotal = Number(req.session.pendingPayment.originalTotal || total);
+    const pointsToUse = Number(req.session.pendingPayment.pointsToUse || 0);
+    // Attempt to include wallet balance for payment page
+    try {
+        const Wallet = require('./models/Wallet');
+        Wallet.getBalance(Number(req.session.user.id), (wErr, balance) => {
+            const walletBalance = (wErr ? 0 : Number(balance || 0));
+            User.getLoyaltyPoints(Number(req.session.user.id), (pErr, points) => {
+                if (pErr) console.error('User.getLoyaltyPoints error (payment):', pErr);
+                return res.render('payment', {
+                    total: total,
+                    originalTotal: originalTotal,
+                    pointsToUse: pointsToUse,
+                    loyaltyPoints: Number(points || 0),
+                    user: req.session.user,
+                    walletBalance: walletBalance.toFixed(2)
+                });
+            });
+        });
+    } catch (e) {
+        User.getLoyaltyPoints(Number(req.session.user.id), (pErr, points) => {
+            if (pErr) console.error('User.getLoyaltyPoints error (payment):', pErr);
+            return res.render('payment', {
+                total: total,
+                originalTotal: originalTotal,
+                pointsToUse: pointsToUse,
+                loyaltyPoints: Number(points || 0),
+                user: req.session.user,
+                walletBalance: '0.00'
+            });
+        });
+    }
 });
+
+// Wallet routes
+app.get('/wallet', checkAuthenticated, walletController.view);
+app.post('/wallet/topup', checkAuthenticated, walletController.topup);
+app.post('/wallet/pay', checkAuthenticated, walletController.pay);
+app.post('/points/pay', checkAuthenticated, paymentController.payWithPoints);
 
 // NETS: generate QR (protected)
 app.post('/generateNETSQR', checkAuthenticated, paymentController.generateNetsQr);

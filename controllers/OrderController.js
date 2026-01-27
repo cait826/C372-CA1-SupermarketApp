@@ -5,6 +5,7 @@ const db = require('../db'); // added to enrich items with product data
 const Transaction = require('../models/Transaction');
 const paypalService = require('../services/paypal');
 const netsService = require('../services/nets');
+const User = require('../models/User');
 
 const OrderController = {
     // POST /checkoutconfirm -> create order from cart, insert items, clear cart, then render confirmation
@@ -30,14 +31,25 @@ const OrderController = {
             }));
 
             const total = items.reduce((sum, i) => sum + (Number(i.price) * Number(i.quantity)), 0);
+            const wantsPoints = Boolean(req.body && (req.body.usePoints === '1' || req.body.usePoints === 'true' || req.body.usePoints === 'on'));
 
-            // Store snapshot in session for payment flow
-            req.session.pendingPayment = {
-                items,
-                total
-            };
+            User.getLoyaltyPoints(userId, (pErr, points) => {
+                if (pErr) console.error('User.getLoyaltyPoints error (checkout):', pErr);
+                const loyaltyPoints = pErr ? 0 : Number(points || 0);
+                const maxRedeem = Math.min(loyaltyPoints, Math.floor(Number(total || 0)));
+                const pointsToUse = wantsPoints ? maxRedeem : 0;
+                const discountedTotal = Number((Number(total || 0) - Number(pointsToUse || 0)).toFixed(2));
 
-            return res.redirect('/payment');
+                // Store snapshot in session for payment flow
+                req.session.pendingPayment = {
+                    items,
+                    total: discountedTotal,
+                    originalTotal: Number(total || 0),
+                    pointsToUse: pointsToUse
+                };
+
+                return res.redirect('/payment');
+            });
         });
     },
 

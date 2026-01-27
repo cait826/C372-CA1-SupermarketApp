@@ -16,10 +16,28 @@ const Transaction = {
             const isNullConstraint = err && (err.code === 'ER_BAD_NULL_ERROR' || (err.message && err.message.toLowerCase().includes('cannot be null')));
 
             if (isMissingColumn || isNullConstraint) {
+                // If there's no associated order_id, omit the order_id column entirely to avoid NOT NULL / FK issues
+                if (tx.order_id == null) {
+                    const legacySqlNoOrder = `INSERT INTO transactions (users_id, payment_provider, provider_order_id, provider_payer_id, amount, currency, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())`;
+                    const legacyParamsNoOrder = [
+                        tx.users_id || null,
+                        tx.payment_provider || null,
+                        (tx.provider_order_id == null) ? '' : tx.provider_order_id,
+                        (tx.provider_payer_id == null) ? '' : tx.provider_payer_id,
+                        tx.amount || 0,
+                        tx.currency || 'SGD',
+                        tx.status || 'Pending'
+                    ];
+
+                    return db.query(legacySqlNoOrder, legacyParamsNoOrder, (legacyErr, legacyRes) => {
+                        if (legacyErr) return callback(legacyErr);
+                        return callback(null, legacyRes.insertId);
+                    });
+                }
+
                 const legacySql = `INSERT INTO transactions (order_id, users_id, payment_provider, provider_order_id, provider_payer_id, amount, currency, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())`;
-                // Use empty-string fallback for provider ids to avoid NOT NULL constraint failures on older schemas
                 const legacyParams = [
-                    tx.order_id || null,
+                    tx.order_id,
                     tx.users_id || null,
                     tx.payment_provider || null,
                     (tx.provider_order_id == null) ? '' : tx.provider_order_id,
@@ -30,8 +48,30 @@ const Transaction = {
                 ];
 
                 db.query(legacySql, legacyParams, (legacyErr, legacyRes) => {
-                    if (legacyErr) return callback(legacyErr);
-                    return callback(null, legacyRes.insertId);
+                    if (!legacyErr) return callback(null, legacyRes.insertId);
+
+                    // If legacy insert failed due to foreign key constraint (order_id referencing non-existent order),
+                    // try again with explicit NULL for order_id to avoid FK checks.
+                    const isFkError = legacyErr && legacyErr.code === 'ER_NO_REFERENCED_ROW_2';
+                    if (isFkError) {
+                        const retrySql = `INSERT INTO transactions (users_id, payment_provider, provider_order_id, provider_payer_id, amount, currency, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())`;
+                        const retryParams = [
+                            tx.users_id || null,
+                            tx.payment_provider || null,
+                            (tx.provider_order_id == null) ? '' : tx.provider_order_id,
+                            (tx.provider_payer_id == null) ? '' : tx.provider_payer_id,
+                            tx.amount || 0,
+                            tx.currency || 'SGD',
+                            tx.status || 'Pending'
+                        ];
+
+                        return db.query(retrySql, retryParams, (retryErr, retryRes) => {
+                            if (retryErr) return callback(retryErr);
+                            return callback(null, retryRes.insertId);
+                        });
+                    }
+
+                    return callback(legacyErr);
                 });
                 return;
             }

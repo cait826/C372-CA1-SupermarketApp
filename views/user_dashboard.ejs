@@ -8,7 +8,8 @@
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <title>Supermarket App — Dashboard</title>
   <style>
-    body { background: lightblue; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; color: #0b2540; }
+    html, body { height: 100%; }
+    body { display: flex; flex-direction: column; min-height: 100vh; background: lightblue; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; color: #0b2540; }
     .page-container { max-width:1100px; margin: 1.25rem auto; padding: 0 1rem; }
     .dashboard-header { background: #fff; border-radius:12px; padding:1rem; box-shadow: 0 8px 24px rgba(16,24,40,0.06); margin-bottom:1rem; }
     .tiles-grid { display:grid; gap:.9rem; grid-template-columns: repeat(1,1fr); }
@@ -37,7 +38,7 @@
     </div>
   </nav>
 
-  <div class="page-container">
+  <div class="page-container" style="flex:1">
     <div class="dashboard-header d-flex justify-content-between align-items-center">
       <div>
         <div style="font-weight:800;font-size:1.25rem">Your Dashboard</div>
@@ -46,6 +47,14 @@
       <div class="text-end">
         <div style="font-weight:700;color:#0d6efd">Member</div>
         <div style="color:#6c757d">Role: <%= user.role %></div>
+        <div style="color:#6c757d">Loyalty Points: <strong><%= Number(typeof loyaltyPoints !== 'undefined' ? loyaltyPoints : 0) %></strong></div>
+        <div style="margin-top:.5rem; display:flex; gap:.5rem; align-items:center; justify-content:flex-end">
+          <a href="/wallet" class="btn btn-sm btn-outline-success">Wallet: SGD <strong><%= typeof walletBalance !== 'undefined' ? walletBalance : '0.00' %></strong></a>
+          <form action="/wallet/topup" method="POST" class="d-flex" style="gap:.4rem; align-items:center; margin:0;">
+            <input name="amount" type="number" step="0.01" min="1" placeholder="SGD" class="form-control form-control-sm" style="width:120px;" required>
+            <button class="btn btn-sm btn-primary">Top up</button>
+          </form>
+        </div>
       </div>
     </div>
 

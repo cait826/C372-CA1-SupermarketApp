@@ -1,4 +1,5 @@
 const Cart = require('../models/Cart');
+const User = require('../models/User');
 
 const CartController = {
 
@@ -153,12 +154,16 @@ const CartController = {
                 total += Number(item.price || 0) * Number(item.quantity || 0);
             }
             total = Number(total);
-
-            res.render('reviewcart', {
-                items,
-                total,
-                user: req.session.user,
-                reviewMode: true
+            User.getLoyaltyPoints(userId, (pErr, points) => {
+                if (pErr) console.error('User.getLoyaltyPoints error:', pErr);
+                const loyaltyPoints = pErr ? 0 : Number(points || 0);
+                res.render('reviewcart', {
+                    items,
+                    total,
+                    user: req.session.user,
+                    reviewMode: true,
+                    loyaltyPoints: loyaltyPoints
+                });
             });
         });
     },
