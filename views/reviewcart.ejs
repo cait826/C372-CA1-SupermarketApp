@@ -109,8 +109,11 @@
                   Use loyalty points (<%= pointsBalance %> available)
                 </label>
               </div>
-              <div class="small muted mt-1">
-                Max redeemable: <strong><%= maxRedeem %></strong> points (SGD <%= maxRedeem.toFixed(2) %>)
+              <div class="mt-2">
+                <label class="form-label small muted" for="pointsToUse">Points to use</label>
+                <input id="pointsToUse" type="number" min="0" step="1" class="form-control form-control-sm" style="max-width:160px"
+                  value="<%= maxRedeem %>" max="<%= maxRedeem %>" disabled>
+                <div class="small muted mt-1">Max redeemable: <strong><%= maxRedeem %></strong> points (SGD <%= maxRedeem.toFixed(2) %>)</div>
               </div>
             </div>
             <div class="d-flex justify-content-between align-items-center mb-2">
@@ -131,6 +134,7 @@
 
             <form action="/checkoutconfirm" method="POST" style="margin:0;">
               <input type="hidden" id="usePointsHidden" name="usePoints" value="0">
+              <input type="hidden" id="pointsToUseHidden" name="pointsToUse" value="0">
               <button type="submit" class="btn btn-success btn-lg btn-checkout">Confirm Checkout</button>
             </form>
           </div>
@@ -150,16 +154,30 @@
 
       var total = Number(<%- JSON.stringify(Number(totalAmount || 0)) %>);
       var maxRedeemVal = Number(<%- JSON.stringify(Number(maxRedeem || 0)) %>);
+      var pointsInput = document.getElementById('pointsToUse');
+      var pointsHidden = document.getElementById('pointsToUseHidden');
+
+      function clampPoints(val) {
+        var n = Math.floor(Number(val || 0));
+        if (n < 0) n = 0;
+        if (n > maxRedeemVal) n = maxRedeemVal;
+        return n;
+      }
 
       function render() {
-        var applied = usePoints.checked ? maxRedeemVal : 0;
+        var desired = pointsInput ? clampPoints(pointsInput.value) : maxRedeemVal;
+        if (pointsInput && String(pointsInput.value) !== String(desired)) pointsInput.value = desired;
+        var applied = usePoints.checked ? desired : 0;
         var newTotal = Math.max(0, total - applied);
         if (discountEl) discountEl.textContent = '- $' + applied.toFixed(2);
         totalEl.textContent = '$' + newTotal.toFixed(2);
         if (usePointsHidden) usePointsHidden.value = usePoints.checked ? '1' : '0';
+        if (pointsHidden) pointsHidden.value = applied;
+        if (pointsInput) pointsInput.disabled = !usePoints.checked;
       }
 
       usePoints.addEventListener('change', render);
+      if (pointsInput) pointsInput.addEventListener('input', render);
       render();
     })();
   </script>

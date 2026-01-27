@@ -50,8 +50,22 @@ const WalletController = {
     pay(req, res) {
         if (!req.session.user) return res.status(401).send('Unauthorized');
         const userId = Number(req.session.user.id);
-        const pendingSnapshot = req.session && req.session.pendingPayment ? { ...req.session.pendingPayment } : null;
-        const amount = req.session.pendingPayment && req.session.pendingPayment.total ? Number(req.session.pendingPayment.total) : 0;
+        let pendingSnapshot = req.session && req.session.pendingPayment ? { ...req.session.pendingPayment } : null;
+        let amount = pendingSnapshot && pendingSnapshot.total ? Number(pendingSnapshot.total) : 0;
+        if (!amount || amount <= 0) {
+            const fallbackTotal = Number(req.body && req.body.total ? req.body.total : 0);
+            const fallbackOriginal = Number(req.body && req.body.originalTotal ? req.body.originalTotal : fallbackTotal);
+            const fallbackPoints = Math.max(0, Math.floor(Number(req.body && req.body.pointsToUse ? req.body.pointsToUse : 0)));
+            if (fallbackTotal > 0) {
+                req.session.pendingPayment = {
+                    total: fallbackTotal,
+                    originalTotal: fallbackOriginal,
+                    pointsToUse: fallbackPoints
+                };
+                pendingSnapshot = { ...req.session.pendingPayment };
+                amount = Number(fallbackTotal);
+            }
+        }
         if (!amount || amount <= 0) {
             req.flash('error', 'No pending payment to pay with wallet');
             return res.redirect('/checkout');
@@ -85,8 +99,8 @@ const WalletController = {
                     Transaction.create(tx, (txErr) => {
                         if (txErr) console.error('Failed to record wallet payment transaction:', txErr);
                         const pointsToUse = Math.max(0, Math.floor(Number(pendingSnapshot && pendingSnapshot.pointsToUse || 0)));
-                        const baseTotal = Number(pendingSnapshot && typeof pendingSnapshot.originalTotal !== 'undefined' ? pendingSnapshot.originalTotal : amount);
-                        const pointsEarned = Math.max(0, Math.floor(baseTotal));
+                        const discountedTotal = Number(pendingSnapshot && typeof pendingSnapshot.total !== 'undefined' ? pendingSnapshot.total : amount);
+                        const pointsEarned = Math.max(0, Math.floor(discountedTotal));
                         User.deductLoyaltyPoints(userId, pointsToUse, (dErr) => {
                             if (dErr) console.error('User.deductLoyaltyPoints error:', dErr);
                             User.addLoyaltyPoints(userId, pointsEarned, (aErr) => {

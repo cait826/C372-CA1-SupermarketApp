@@ -47,9 +47,12 @@
           <div class="mb-4">
             <div class="section-title">Wallet</div>
             <div class="mb-2 small text-muted">Your wallet balance: SGD <strong><%= typeof walletBalance !== 'undefined' ? walletBalance : '0.00' %></strong></div>
-            <form method="POST" action="/wallet/pay">
-              <button type="submit" class="btn btn-success" <%= Number(walletBalance || 0) < Number(total || 0) ? 'disabled' : '' %>>Pay with Wallet</button>
-            </form>
+              <form method="POST" action="/wallet/pay">
+                <input type="hidden" name="total" value="<%= Number(total || 0).toFixed(2) %>">
+                <input type="hidden" name="originalTotal" value="<%= Number(originalTotal || 0).toFixed(2) %>">
+                <input type="hidden" name="pointsToUse" value="<%= Number(pointsToUse || 0) %>">
+                <button type="submit" class="btn btn-success" <%= Number(walletBalance || 0) < Number(total || 0) ? 'disabled' : '' %>>Pay with Wallet</button>
+              </form>
             <% if (Number(walletBalance || 0) < Number(total || 0)) { %>
               <div class="small text-muted mt-1">Insufficient balance — top up first or use PayPal/NETS.</div>
             <% } %>

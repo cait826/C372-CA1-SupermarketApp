@@ -32,12 +32,13 @@ const OrderController = {
 
             const total = items.reduce((sum, i) => sum + (Number(i.price) * Number(i.quantity)), 0);
             const wantsPoints = Boolean(req.body && (req.body.usePoints === '1' || req.body.usePoints === 'true' || req.body.usePoints === 'on'));
+            const requestedPoints = Math.max(0, Math.floor(Number(req.body && req.body.pointsToUse || 0)));
 
             User.getLoyaltyPoints(userId, (pErr, points) => {
                 if (pErr) console.error('User.getLoyaltyPoints error (checkout):', pErr);
                 const loyaltyPoints = pErr ? 0 : Number(points || 0);
                 const maxRedeem = Math.min(loyaltyPoints, Math.floor(Number(total || 0)));
-                const pointsToUse = wantsPoints ? maxRedeem : 0;
+                const pointsToUse = wantsPoints ? Math.min(requestedPoints || maxRedeem, maxRedeem) : 0;
                 const discountedTotal = Number((Number(total || 0) - Number(pointsToUse || 0)).toFixed(2));
 
                 // Store snapshot in session for payment flow
@@ -71,6 +72,11 @@ const OrderController = {
             const orderObj = result.order || {};
             const items = Array.isArray(result.items) ? result.items : [];
             const total = Number(orderObj.total_price || 0);
+            const sessionPending = (req.session && req.session.pendingPayment) ? req.session.pendingPayment : null;
+            const paidTotal = Number(sessionPending && typeof sessionPending.total !== 'undefined' ? sessionPending.total : total);
+            const pointsUsed = Math.max(0, Math.floor(Number(sessionPending && sessionPending.pointsToUse || 0)));
+            const originalTotal = Number(sessionPending && typeof sessionPending.originalTotal !== 'undefined' ? sessionPending.originalTotal : total);
+            const pointsEarned = Math.max(0, Math.floor(paidTotal));
 
             // Enrich items with productName and image (if available)
             const enrichPromises = (items || []).map(it => new Promise(resolve => {
@@ -98,14 +104,21 @@ const OrderController = {
                         } else {
                             reviewExists = Boolean(exists);
                         }
-
-                        return res.render('checkoutconfirm', {
-                            orderCompleted: true,
-                            order: orderObj,
-                            items: items,
-                            total: total,
-                            reviewExists: reviewExists,
-                            user: req.session.user
+                        User.getLoyaltyPoints(userId, (pErr, points) => {
+                            if (pErr) console.error('User.getLoyaltyPoints error (checkoutconfirm):', pErr);
+                            return res.render('checkoutconfirm', {
+                                orderCompleted: true,
+                                order: orderObj,
+                                items: items,
+                                total: total,
+                                reviewExists: reviewExists,
+                                user: req.session.user,
+                            pointsEarned: pointsEarned,
+                            loyaltyPoints: Number(points || 0),
+                            originalTotal: originalTotal,
+                            pointsUsed: pointsUsed,
+                            paidTotal: paidTotal
+                        });
                         });
                     });
                 })
@@ -120,14 +133,21 @@ const OrderController = {
                         } else {
                             reviewExists = Boolean(exists);
                         }
-
-                        return res.render('checkoutconfirm', {
-                            orderCompleted: true,
-                            order: orderObj,
-                            items: items,
-                            total: total,
-                            reviewExists: reviewExists,
-                            user: req.session.user
+                        User.getLoyaltyPoints(userId, (pErr, points) => {
+                            if (pErr) console.error('User.getLoyaltyPoints error (checkoutconfirm):', pErr);
+                            return res.render('checkoutconfirm', {
+                                orderCompleted: true,
+                                order: orderObj,
+                                items: items,
+                                total: total,
+                                reviewExists: reviewExists,
+                                user: req.session.user,
+                            pointsEarned: pointsEarned,
+                            loyaltyPoints: Number(points || 0),
+                            originalTotal: originalTotal,
+                            pointsUsed: pointsUsed,
+                            paidTotal: paidTotal
+                        });
                         });
                     });
                 });

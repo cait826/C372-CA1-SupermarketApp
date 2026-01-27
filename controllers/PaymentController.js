@@ -8,7 +8,8 @@ const applyLoyaltyPoints = (userId, pendingPayment, fallbackAmount, done) => {
     const pending = pendingPayment || {};
     const pointsToUse = Math.max(0, Math.floor(Number(pending.pointsToUse || 0)));
     const baseTotal = Number(typeof pending.originalTotal !== 'undefined' ? pending.originalTotal : (fallbackAmount || 0));
-    const pointsEarned = Math.max(0, Math.floor(baseTotal));
+    const discountedTotal = Number(typeof pending.total !== 'undefined' ? pending.total : (fallbackAmount || 0));
+    const pointsEarned = Math.max(0, Math.floor(discountedTotal));
 
     User.deductLoyaltyPoints(userId, pointsToUse, (dErr) => {
         if (dErr) console.error('User.deductLoyaltyPoints error:', dErr);
@@ -421,7 +422,7 @@ const PaymentController = {
 
             Transaction.create(tx, (txErr) => {
                 if (txErr) console.error('Failed to record points transaction:', txErr);
-                applyLoyaltyPoints(userId, pending, pending.originalTotal || 0, () => {
+                applyLoyaltyPoints(userId, pending, pending.total || 0, () => {
                     return res.redirect(`/checkoutconfirm/${orderIdToUse}`);
                 });
             });

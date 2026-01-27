@@ -66,7 +66,15 @@ const Wallet = {
                     db.query(updateSql, [afterBal, walletRow.id], (upErr) => {
                         if (upErr) return db.rollback(() => callback(upErr));
 
-                        const type = String((m.type || 'topup')).toUpperCase();
+                        let type = String((m.type || 'topup')).toUpperCase();
+                        if (type === 'PURCHASE') type = 'PAY_ORDER';
+                        if (type === 'TOPUP') type = 'TOPUP';
+                        if (type === 'REFUND') type = 'REFUND';
+                        if (type === 'ADJUSTMENT') type = 'ADJUSTMENT';
+                        if (type === 'REVERSAL') type = 'REVERSAL';
+                        if (!['TOPUP', 'PAY_ORDER', 'REFUND', 'ADJUSTMENT', 'REVERSAL'].includes(type)) {
+                            type = 'TOPUP';
+                        }
                         const direction = 'CREDIT';
                         const extTxnId = (m.external_txn_id && Number.isFinite(Number(m.external_txn_id))) ? Number(m.external_txn_id) : null;
                         const reference = m.provider_ref ? String(m.provider_ref).slice(0, 64) : (m.provider ? String(m.provider).slice(0, 64) : null);
@@ -136,7 +144,15 @@ const Wallet = {
                     db.query(updateSql, [afterBal, walletRow.id], (upErr) => {
                         if (upErr) return db.rollback(() => callback(upErr));
 
-                        const type = String((m.type || 'pay_order')).toUpperCase();
+                        let type = String((m.type || 'pay_order')).toUpperCase();
+                        if (type === 'PURCHASE') type = 'PAY_ORDER';
+                        if (type === 'TOPUP') type = 'TOPUP';
+                        if (type === 'REFUND') type = 'REFUND';
+                        if (type === 'ADJUSTMENT') type = 'ADJUSTMENT';
+                        if (type === 'REVERSAL') type = 'REVERSAL';
+                        if (!['TOPUP', 'PAY_ORDER', 'REFUND', 'ADJUSTMENT', 'REVERSAL'].includes(type)) {
+                            type = 'PAY_ORDER';
+                        }
                         const direction = 'DEBIT';
                         const extTxnId = (m.external_txn_id && Number.isFinite(Number(m.external_txn_id))) ? Number(m.external_txn_id) : null;
                         const reference = m.provider_ref ? String(m.provider_ref).slice(0, 64) : (m.provider ? String(m.provider).slice(0, 64) : null);
