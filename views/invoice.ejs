@@ -5,7 +5,7 @@
     <title>Invoice</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <style>
-      body { background-color: lightblue; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; }
+      body { background-color: var(--bg); font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; }
       .invoice-wrap { padding: 3rem 0; }
       .invoice-card { background: #fff; border-radius: 12px; box-shadow: 0 8px 24px rgba(16,24,40,0.08); padding: 1.5rem; }
       .invoice-header { border-bottom: 1px solid #eef3fb; padding-bottom: 1rem; margin-bottom: 1rem; }
@@ -18,6 +18,7 @@
       .total-box { background:#fff; border-radius:10px; padding:1rem; box-shadow:0 8px 20px rgba(16,24,40,0.04); }
       .btn-primary-ghost { background: transparent; border: 1px solid rgba(13,110,253,0.12); color: #0d6efd; }
     </style>
+  <%- include('./partials/theme') %>
 </head>
 
 <body>

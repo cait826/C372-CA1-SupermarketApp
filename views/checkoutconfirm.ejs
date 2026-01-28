@@ -5,23 +5,138 @@
   <title>Order Confirmation</title>
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
   <style>
+    :root {
+      --ink: #0b1c2c;
+      --muted: #61738a;
+      --brand: #0f6fff;
+      --brand-2: #20c997;
+      --card: #ffffff;
+      --line: #e6edf5;
+      --bg: #eef5ff;
+      --shadow: 0 18px 40px rgba(15, 23, 42, 0.08);
+      --radius: 16px;
+    }
     html, body { height: 100%; }
-    body { display: flex; flex-direction: column; min-height: 100vh; background-color: lightblue; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; color:#0b2540; margin: 0; }
-    .page-container { flex: 1; padding: 2.5rem 0; }
+    body {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+      background: radial-gradient(1200px 600px at 10% -10%, #d9f2ff 0%, transparent 60%),
+                  radial-gradient(900px 500px at 100% 0%, #e6f7ff 0%, transparent 55%),
+                  var(--bg);
+      font-family: "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+      color: var(--ink);
+      margin: 0;
+    }
+    .page-container { flex: 1; padding: 2.25rem 0 3rem; }
     footer { flex-shrink: 0; }
-    .item-card { background: #fff; border-radius: .75rem; padding: 1rem; box-shadow: 0 6px 18px rgba(15,23,42,0.06); margin-bottom: 1rem; }
-    .product-img { width: 110px; height: 88px; object-fit: cover; border-radius: 8px; }
-    .summary-card { background: #fff; border-radius: .75rem; padding: 1.25rem; box-shadow: 0 8px 24px rgba(15,23,42,0.06); }
-    .card-divider { height:1px; background:#eef3fb; margin: .75rem 0; border-radius:2px; }
-    .total-amount { font-size: 1.4rem; font-weight: 700; color: #0d6efd; }
-    .muted { color:#6c757d; }
-    .success-header { padding:1.25rem; border-radius:.75rem; box-shadow: 0 6px 18px rgba(15,23,42,0.04); }
-    .actions .btn { min-width:160px; }
-    @media (max-width:767.98px){
+
+    .hero-card {
+      background: linear-gradient(135deg, #0f172a 0%, #0b3b77 50%, #0d6efd 100%);
+      color: #fff;
+      border-radius: var(--radius);
+      padding: 1.5rem;
+      box-shadow: var(--shadow);
+      position: relative;
+      overflow: hidden;
+    }
+    .hero-card:after {
+      content: "";
+      position: absolute;
+      width: 220px;
+      height: 220px;
+      right: -60px;
+      top: -60px;
+      background: radial-gradient(circle, rgba(255,255,255,0.35), transparent 60%);
+      opacity: 0.7;
+    }
+    .hero-title { font-size: 1.8rem; font-weight: 700; margin-bottom: .35rem; }
+    .hero-meta { color: rgba(255,255,255,0.85); }
+    .mono { font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: .4rem;
+      background: rgba(255,255,255,0.15);
+      border: 1px solid rgba(255,255,255,0.2);
+      color: #fff;
+      padding: .35rem .6rem;
+      border-radius: 999px;
+      font-size: .8rem;
+    }
+
+    .section-card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 1.1rem;
+      box-shadow: var(--shadow);
+    }
+    .muted { color: var(--muted); }
+    .total-amount { font-size: 1.5rem; font-weight: 700; color: #fff; }
+
+    .item-card {
+      background: var(--card);
+      border-radius: 14px;
+      padding: 1rem;
+      border: 1px solid var(--line);
+      box-shadow: 0 10px 24px rgba(15,23,42,0.05);
+      margin-bottom: 1rem;
+    }
+    .product-img {
+      width: 96px;
+      height: 96px;
+      object-fit: cover;
+      border-radius: 12px;
+      border: 1px solid #e9eff7;
+    }
+
+    .summary-card {
+      background: var(--card);
+      border-radius: var(--radius);
+      padding: 1.2rem;
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow);
+      position: sticky;
+      top: 16px;
+    }
+    .card-divider { height: 1px; background: var(--line); margin: .8rem 0; border-radius: 2px; }
+    .summary-title { font-weight: 700; }
+    .pay-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: .4rem;
+      padding: .3rem .55rem;
+      border-radius: 999px;
+      background: #f0f7ff;
+      border: 1px solid #dce9ff;
+      color: #0b4abf;
+      font-size: .85rem;
+      font-weight: 600;
+    }
+    .action-btns .btn { min-width: 160px; border-radius: 10px; }
+    .btn-brand {
+      background: var(--brand);
+      color: #fff;
+      border: none;
+    }
+    .btn-brand:hover { background: #0b5fe0; color: #fff; }
+    .btn-soft {
+      background: #eef5ff;
+      color: #0b4abf;
+      border: 1px solid #d6e5ff;
+    }
+    @media (max-width: 991.98px) {
+      .summary-card { position: static; }
+    }
+    @media (max-width: 767.98px) {
       .product-img { width: 100%; height: 160px; margin-bottom: .75rem; }
     }
   </style>
+  <%- include('./partials/theme') %>
 </head>
 <body>
   <% var hasReview = (typeof reviewExists !== 'undefined') ? reviewExists : false; %>
@@ -39,27 +154,29 @@
     <% if (typeof orderCompleted !== 'undefined' && orderCompleted) { %>
       <div class="row mb-4">
         <div class="col-12">
-          <div class="alert alert-success success-header">
-            <h2 class="mb-2">Your Order Has Been Successfully Completed!</h2>
-            <div class="d-flex justify-content-between align-items-center flex-column flex-sm-row">
+          <div class="hero-card">
+            <div class="d-flex justify-content-between align-items-start flex-column flex-md-row">
               <div class="mb-2 mb-sm-0">
+                <div class="chip mb-2">Order confirmed</div>
+                <div class="hero-title">Thanks! Your order is complete.</div>
                 <% if (order && order.id) { %>
-                  <div class="muted">Order ID</div>
-                  <div><strong><%= order.id %></strong></div>
+                  <div class="hero-meta">Order ID</div>
+                  <div class="mono" style="font-size:1.05rem;"><strong>#<%= order.id %></strong></div>
                 <% } %>
               </div>
 
               <div class="text-sm-end">
-                <div class="muted">Total Paid</div>
+                <div class="hero-meta">Total paid</div>
                 <div class="total-amount">$<%= paidTotalVal.toFixed(2) %></div>
+                <div class="hero-meta mt-2">
+                  <% if (paymentProviderVal) { %>
+                    <span class="pay-pill">Paid via <%= paymentProviderVal %></span>
+                  <% } %>
+                </div>
                 <% if (usedPoints) { %>
-                  <div class="muted small">Original: $<%= originalTotalVal.toFixed(2) %></div>
-                  <div class="muted small">Points used: <strong><%= pointsUsedVal %></strong></div>
+                  <div class="hero-meta mt-2">Original: $<%= originalTotalVal.toFixed(2) %> | Points used: <strong><%= pointsUsedVal %></strong></div>
                 <% } %>
-                <% if (paymentProviderVal) { %>
-                  <div class="muted small">Paid via: <strong><%= paymentProviderVal %></strong></div>
-                <% } %>
-                <div class="muted mt-1">Points earned: <strong><%= pointsEarnedVal %></strong></div>
+                <div class="hero-meta mt-2">Points earned: <strong><%= pointsEarnedVal %></strong></div>
               </div>
             </div>
           </div>
@@ -68,13 +185,16 @@
 
       <div class="row mb-4">
         <div class="col-12">
-          <div class="card p-3 shadow-sm">
-            <h5 class="mb-3">Next Actions</h5>
-            <div class="d-flex flex-wrap gap-2 actions">
-              <a href="/shopping" class="btn btn-primary">Continue Shopping</a>
+          <div class="section-card">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+              <h5 class="mb-0">What would you like to do next?</h5>
+              <span class="muted small">Keep shopping or manage your order</span>
+            </div>
+            <div class="d-flex flex-wrap gap-2 action-btns">
+              <a href="/shopping" class="btn btn-brand">Continue Shopping</a>
 
               <% if (order && order.id) { %>
-                <a href="/invoice/<%= order.id %>" class="btn btn-outline-secondary">View Invoice</a>
+                <a href="/invoice/<%= order.id %>" class="btn btn-soft">View Invoice</a>
 
                 <% if (!hasReview) { %>
                   <a href="/review/<%= order.id %>" class="btn btn-warning">Write a Review</a>
@@ -142,7 +262,7 @@
       <!-- Right: order summary -->
       <div class="col-md-4">
         <div class="summary-card">
-          <h5 class="mb-3">Order Summary</h5>
+          <h5 class="summary-title mb-3">Order Summary</h5>
 
           <div class="d-flex justify-content-between align-items-center mb-2">
             <div class="muted">Subtotal</div>
@@ -167,7 +287,7 @@
 
           <div class="d-flex justify-content-between align-items-center mb-3">
             <div class="muted">Total</div>
-            <div class="total-amount">$<%= paidTotalVal.toFixed(2) %></div>
+            <div style="font-size:1.3rem;font-weight:700;color:#0b4abf;">$<%= paidTotalVal.toFixed(2) %></div>
           </div>
           <div class="d-flex justify-content-between align-items-center mb-2">
             <div class="muted">Payment method</div>
@@ -190,7 +310,7 @@
 
           <!-- Order action buttons (final screen) -->
           <div class="d-grid gap-2">
-            <a href="/order_history" class="btn btn-success btn-lg w-100">View Order History</a>
+            <a href="/order_history" class="btn btn-brand btn-lg w-100">View Order History</a>
             <a href="/user-dashboard" class="btn btn-outline-secondary w-100 mt-2">Back to user-dashboard</a>
           </div>
         </div>

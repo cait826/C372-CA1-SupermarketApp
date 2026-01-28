@@ -9,7 +9,7 @@
   <title>Supermarket App — Dashboard</title>
   <style>
     html, body { height: 100%; }
-    body { display: flex; flex-direction: column; min-height: 100vh; background: lightblue; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; color: #0b2540; }
+    body { display: flex; flex-direction: column; min-height: 100vh; background: var(--bg); font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; color: #0b2540; }
     .page-container { max-width:1100px; margin: 1.25rem auto; padding: 0 1rem; }
     .dashboard-header { background: #fff; border-radius:12px; padding:1rem; box-shadow: 0 8px 24px rgba(16,24,40,0.06); margin-bottom:1rem; }
     .tiles-grid { display:grid; gap:.9rem; grid-template-columns: repeat(1,1fr); }
@@ -20,6 +20,7 @@
     .tile-title { font-weight:700; }
     .tile-sub { color:#6c757d; font-size:.92rem; }
   </style>
+  <%- include('./partials/theme') %>
 </head>
 <body>
   <nav class="navbar navbar-expand-sm navbar-dark" style="background:linear-gradient(90deg,#0b233f,#0b2540);">

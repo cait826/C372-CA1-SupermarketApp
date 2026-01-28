@@ -15,7 +15,7 @@
     }
 
     body {
-      background-color: lightblue;
+      background-color: var(--bg);
       font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
       color: #0b2540;
     }
@@ -89,6 +89,7 @@
       .mobile-stacked { gap:.5rem; flex-direction:column; }
     }
   </style>
+  <%- include('./partials/theme') %>
 </head>
 <body>
   <nav class="navbar navbar-expand-sm topbar">
