@@ -10,6 +10,10 @@
     .container { flex: 1; padding: 2rem 0; }
     .card { border-radius: .6rem; }
     .section-title { font-weight:700; margin-bottom:.5rem; }
+    .payment-section { background:#fff; border:1px solid #e2e8f0; border-radius:.75rem; padding:1rem; box-shadow:0 6px 18px rgba(15,23,42,0.06); }
+    .stripe-card { padding:.75rem; border:1px solid #e2e8f0; border-radius:.5rem; background:#f8fafc; }
+    .wallet-balance { background:#f1f5f9; border-radius:.5rem; padding:.5rem .75rem; }
+    .btn-rounded { border-radius:.5rem; font-weight:600; }
     footer { flex-shrink: 0; }
   </style>
 </head>
@@ -37,34 +41,43 @@
           <hr />
 
           <% if (Number(total || 0) > 0) { %>
-            <div class="mb-4">
+            <div class="payment-section mb-4">
               <div class="section-title">PayPal</div>
               <div id="paypal-button-container"></div>
             </div>
           <% } %>
 
           <% if (Number(total || 0) > 0) { %>
-          <div class="mb-4">
+            <div class="payment-section mb-4">
+              <div class="section-title">Stripe</div>
+              <div id="stripe-card-element" class="stripe-card mb-2"></div>
+              <button id="stripe-pay-btn" class="btn btn-dark btn-rounded">Pay with Card</button>
+              <div id="stripe-error" class="text-danger small mt-2"></div>
+            </div>
+          <% } %>
+
+          <% if (Number(total || 0) > 0) { %>
+          <div class="payment-section mb-4">
             <div class="section-title">Wallet</div>
-            <div class="mb-2 small text-muted">Your wallet balance: SGD <strong><%= typeof walletBalance !== 'undefined' ? walletBalance : '0.00' %></strong></div>
+            <div class="wallet-balance small mb-2">Balance: SGD <strong><%= typeof walletBalance !== 'undefined' ? walletBalance : '0.00' %></strong></div>
               <form method="POST" action="/wallet/pay">
                 <input type="hidden" name="total" value="<%= Number(total || 0).toFixed(2) %>">
                 <input type="hidden" name="originalTotal" value="<%= Number(originalTotal || 0).toFixed(2) %>">
                 <input type="hidden" name="pointsToUse" value="<%= Number(pointsToUse || 0) %>">
-                <button type="submit" class="btn btn-success" <%= Number(walletBalance || 0) < Number(total || 0) ? 'disabled' : '' %>>Pay with Wallet</button>
+                <button type="submit" class="btn btn-success btn-rounded" <%= Number(walletBalance || 0) < Number(total || 0) ? 'disabled' : '' %>>Pay with Wallet</button>
               </form>
             <% if (Number(walletBalance || 0) < Number(total || 0)) { %>
-              <div class="small text-muted mt-1">Insufficient balance — top up first or use PayPal/NETS.</div>
+              <div class="small text-muted mt-1">Insufficient balance - top up first or use PayPal/NETS/Stripe.</div>
             <% } %>
           </div>
           <% } %>
 
           <% if (Number(total || 0) > 0) { %>
-            <div class="mb-4">
+            <div class="payment-section mb-4">
               <div class="section-title">NETS</div>
               <form method="POST" action="/generateNETSQR">
                 <input type="hidden" name="cartTotal" value="<%= Number(total || 0).toFixed(2) %>" />
-                <button type="submit" class="btn btn-outline-primary">Pay with NETS QR</button>
+                <button type="submit" class="btn btn-outline-primary btn-rounded">Pay with NETS QR</button>
               </form>
             </div>
           <% } %>
@@ -89,6 +102,7 @@
   <% if (Number(total || 0) > 0) { %>
     <script src="https://www.paypal.com/sdk/js?client-id=<%= process.env.PAYPAL_CLIENT_ID %>&currency=SGD"></script>
   <% } %>
+  <script src="https://js.stripe.com/v3/"></script>
 
   <script>
     // Render PayPal buttons
@@ -134,6 +148,68 @@
           window.location = '/checkout';
         }
       }).render('#paypal-button-container');
+    }
+  </script>
+
+  <script>
+    // Stripe Elements (inline card form)
+    const stripePublicKey = '<%= process.env.STRIPE_PUBLISHABLE_KEY || "" %>';
+    const stripePayBtn = document.getElementById('stripe-pay-btn');
+    const stripeError = document.getElementById('stripe-error');
+    const stripeCardEl = document.getElementById('stripe-card-element');
+
+    if (stripePublicKey && stripeCardEl && stripePayBtn) {
+      const stripe = Stripe(stripePublicKey);
+      const elements = stripe.elements();
+      const card = elements.create('card', {
+        style: {
+          base: { fontSize: '16px', color: '#0f172a', '::placeholder': { color: '#94a3b8' } },
+          invalid: { color: '#dc2626' }
+        }
+      });
+      card.mount('#stripe-card-element');
+
+      stripePayBtn.addEventListener('click', function() {
+        stripePayBtn.disabled = true;
+        if (stripeError) stripeError.textContent = '';
+
+        fetch('/api/stripe/create-payment-intent', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' }
+        })
+        .then(function(res){ return res.json(); })
+        .then(function(data){
+          if (!data || !data.clientSecret) throw new Error('Missing Stripe client secret');
+          return stripe.confirmCardPayment(data.clientSecret, { payment_method: { card: card } });
+        })
+        .then(function(result){
+          if (result.error) throw result.error;
+          if (!result.paymentIntent || result.paymentIntent.status !== 'succeeded') {
+            throw new Error('Stripe payment not completed');
+          }
+          return fetch('/api/stripe/finalize-payment', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ paymentIntentId: result.paymentIntent.id })
+          });
+        })
+        .then(function(res){ return res.json(); })
+        .then(function(finalize){
+          if (finalize && finalize.success && finalize.redirect) {
+            window.location = finalize.redirect;
+          } else {
+            throw new Error((finalize && finalize.error) || 'Stripe finalize failed');
+          }
+        })
+        .catch(function(err){
+          console.error('Stripe payment error', err);
+          if (stripeError) stripeError.textContent = err && err.message ? err.message : 'Stripe payment failed';
+          stripePayBtn.disabled = false;
+        });
+      });
+    } else if (stripePayBtn) {
+      stripePayBtn.disabled = true;
+      if (stripeError) stripeError.textContent = 'Stripe publishable key is missing.';
     }
   </script>
 

@@ -90,12 +90,53 @@ const Transaction = {
         });
     },
 
-    // Find latest refund-related transaction (paypal, nets, manual, refund_request)
+    // Find latest refund-related transaction (paypal, nets, stripe, manual, refund_request)
     findLatestRefundForOrder(orderId, callback) {
-        const sql = `SELECT * FROM transactions WHERE order_id = ? AND payment_provider IN ('paypal','nets','manual','refund_request') ORDER BY id DESC LIMIT 1`;
+        const sql = `SELECT * FROM transactions WHERE order_id = ? AND payment_provider IN ('paypal','nets','stripe','manual','refund_request') ORDER BY id DESC LIMIT 1`;
         db.query(sql, [orderId], (err, rows) => {
             if (err) return callback(err);
             return callback(null, Array.isArray(rows) && rows[0] ? rows[0] : null);
+        });
+    },
+
+    // Find latest payment transaction for an order (excludes refund/manual/request)
+    findLatestPaymentForOrder(orderId, callback) {
+        const sql = `SELECT * FROM transactions WHERE order_id = ? AND payment_provider IN ('paypal','nets','stripe','wallet','points') ORDER BY id DESC LIMIT 1`;
+        db.query(sql, [orderId], (err, rows) => {
+            if (err) return callback(err);
+            return callback(null, Array.isArray(rows) && rows[0] ? rows[0] : null);
+        });
+    },
+
+    // Find latest refund outcome transaction (excluding refund_request/manual request)
+    findLatestRefundOutcomeForOrder(orderId, callback) {
+        const sql = `SELECT * FROM transactions WHERE order_id = ? AND payment_provider IN ('paypal','nets','stripe','wallet','manual') ORDER BY id DESC LIMIT 1`;
+        db.query(sql, [orderId], (err, rows) => {
+            if (err) return callback(err);
+            return callback(null, Array.isArray(rows) && rows[0] ? rows[0] : null);
+        });
+    },
+
+    // Aggregate payment providers by user for admin reporting
+    getPaymentSummaryForUsers(userIds, callback) {
+        const ids = Array.isArray(userIds) ? userIds.filter(Boolean) : [];
+        if (!ids.length) return callback(null, []);
+
+        const placeholders = ids.map(() => '?').join(',');
+        const sql = `
+            SELECT users_id,
+                   GROUP_CONCAT(DISTINCT payment_provider ORDER BY payment_provider SEPARATOR ', ') AS providers,
+                   COUNT(*) AS payment_count,
+                   MAX(created_at) AS last_payment_at
+            FROM transactions
+            WHERE users_id IN (${placeholders})
+              AND payment_provider IN ('paypal','nets','stripe','wallet','points')
+            GROUP BY users_id
+        `;
+
+        db.query(sql, ids, (err, rows) => {
+            if (err) return callback(err);
+            return callback(null, rows || []);
         });
     }
 };

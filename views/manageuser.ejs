@@ -104,6 +104,7 @@
           <li class="nav-item"><a class="nav-link text-white" href="/addProduct">Add Product</a></li>
           <li class="nav-item"><a class="nav-link text-white" href="/manageuser">Manage Users</a></li>
           <li class="nav-item"><a class="nav-link text-white" href="/manageOrders">Manage Orders</a></li>
+          <li class="nav-item"><a class="nav-link text-white" href="/managePayments">Manage Payments</a></li>
           <li class="nav-item"><a class="nav-link text-white" href="/logout">Logout</a></li>
         </ul>
       </div>
@@ -204,6 +205,7 @@
                       <th>Address</th>
                       <th>Contact</th>
                       <th>Role</th>
+                      <th>Payments</th>
                       <th class="text-end">Actions</th>
                     </tr>
                   </thead>
@@ -235,6 +237,17 @@
                               <option value="user" <%= user.role === 'user' ? 'selected' : '' %>>user</option>
                               <option value="admin" <%= user.role === 'admin' ? 'selected' : '' %>>admin</option>
                             </select>
+                          </td>
+
+                          <td style="min-width:160px;">
+                            <% if (user.paymentProviders) { %>
+                              <div class="small-muted text-uppercase"><%= user.paymentProviders %></div>
+                              <% if (user.paymentCount) { %>
+                                <div class="small text-muted">Payments: <%= user.paymentCount %></div>
+                              <% } %>
+                            <% } else { %>
+                              <span class="text-muted">-</span>
+                            <% } %>
                           </td>
 
                           <td class="text-end" style="width:210px;">

@@ -173,6 +173,7 @@ app.get('/user-dashboard', checkAuthenticated, (req, res) => {
             User.getLoyaltyPoints(Number(req.session.user.id), (pErr, points) => {
                 if (pErr) console.error('User.getLoyaltyPoints error (dashboard):', pErr);
                 return res.render('user_dashboard', {
+
                     user: req.session.user,
                     walletBalance: Number((wErr ? 0 : balance) || 0).toFixed(2),
                     loyaltyPoints: Number(points || 0)
@@ -190,6 +191,14 @@ app.get('/user-dashboard', checkAuthenticated, (req, res) => {
 
 // User order history
 app.get('/order_history', checkAuthenticated, orderController.orderHistory);
+
+// Invoice (user or admin)
+app.get('/invoice/:id', checkAuthenticated, (req, res, next) => {
+    if (req.session.user && req.session.user.role === 'admin') {
+        return orderController.viewOrderAdmin(req, res, next);
+    }
+    return orderController.viewOrder(req, res, next);
+});
 
 // Admin dashboard
 app.get('/admin', checkAuthenticated, checkAdmin, (req, res) => {
@@ -237,6 +246,9 @@ app.get('/order/:id/refund-submitted', checkAuthenticated, orderController.refun
 
 // Pay existing (unpaid) order
 app.post('/order/:id/pay', checkAuthenticated, orderController.payExistingOrder);
+
+// Admin: debug refund status for a specific order
+app.get('/admin/debug/refund/:id', checkAuthenticated, checkAdmin, orderController.debugRefundStatus);
 
 // Payment selection page
 app.get('/payment', checkAuthenticated, (req, res) => {
@@ -367,6 +379,10 @@ app.post('/api/paypal/create-order', checkAuthenticated, paymentController.creat
 // PayPal API: capture order
 app.post('/api/paypal/capture-order', checkAuthenticated, paymentController.capturePaypalOrder);
 
+// Stripe API: create payment intent / finalize
+app.post('/api/stripe/create-payment-intent', checkAuthenticated, paymentController.createStripePaymentIntent);
+app.post('/api/stripe/finalize-payment', checkAuthenticated, paymentController.finalizeStripePayment);
+
 // Admin user management
 app.get('/manageuser', checkAuthenticated, checkAdmin, userController.listUsers);
 app.post('/promoteUser/:id', checkAuthenticated, checkAdmin, userController.promoteUser);
@@ -377,6 +393,8 @@ app.post('/addUser', checkAuthenticated, checkAdmin, userController.addUser);
 app.get('/manageOrders', checkAuthenticated, checkAdmin, orderController.listOrders);
 app.get('/manageOrders/:id', checkAuthenticated, checkAdmin, orderController.viewOrderAdmin);
 app.post('/manageOrders/:id/status', checkAuthenticated, checkAdmin, orderController.updateStatus);
+app.get('/managePayments', checkAuthenticated, checkAdmin, orderController.listPaymentsAdmin);
+app.post('/managePayments/:id/refund-received', checkAuthenticated, checkAdmin, paymentController.markRefundReceived);
 
 // Admin: approve refund for an order (delegated to PaymentController)
 app.post('/manageOrders/:id/refund-approve', checkAuthenticated, checkAdmin, paymentController.refundOrder);

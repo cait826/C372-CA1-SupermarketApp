@@ -91,7 +91,7 @@ const Order = {
             SELECT o.*, u.username
             FROM orders o
             LEFT JOIN users u ON o.users_id = u.id
-            ORDER BY o.id ASC
+            ORDER BY o.id DESC
         `;
         db.query(sql, (err, rows) => {
             if (err) return callback(err);

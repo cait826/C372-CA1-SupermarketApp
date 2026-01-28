@@ -27,7 +27,7 @@
                 <div class="text-muted small">Order date: <%= r.order_date ? new Date(r.order_date).toLocaleString() : '' %></div>
               </div>
               <div class="text-end">
-                <div class="mb-2"><span class="badge <%= r.status === 'Requested' ? 'bg-warning text-dark' : r.status === 'Refunded' ? 'bg-success' : 'bg-secondary' %>"><%= r.status %></span></div>
+                <div class="mb-2"><span class="badge <%= r.status === 'Requested' ? 'bg-warning text-dark' : (r.status === 'Refunded' || r.status === 'Fulfilled') ? 'bg-success' : 'bg-secondary' %>"><%= r.status %></span></div>
                 <a href="/invoice/<%= r.order_id %>" class="btn btn-sm btn-outline-primary">View Invoice</a>
               </div>
             </div>

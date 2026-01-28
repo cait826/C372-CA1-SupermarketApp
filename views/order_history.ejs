@@ -57,6 +57,11 @@
 
       <div class="d-flex flex-column gap-3">
         <% orders.forEach(order => { %>
+          <% var paidTotal = (typeof order.paid_total !== 'undefined' && order.paid_total !== null) ? Number(order.paid_total || 0) : null; %>
+          <% var provider = order.payment_provider ? String(order.payment_provider).toLowerCase() : null; %>
+          <% var displayTotal = (paidTotal !== null)
+              ? (provider === 'points' ? Math.max(0, Number(order.total_price || 0) - paidTotal) : paidTotal)
+              : Number(order.total_price || 0); %>
           <div class="order-card p-3">
             <div class="row align-items-center">
               <div class="col-md-4 mb-2 mb-md-0">
@@ -76,7 +81,7 @@
 
               <div class="col-md-4 mb-2 mb-md-0 text-md-center">
                 <div class="muted">Total Price</div>
-                <div class="order-total">$<%= Number(order.total_price).toFixed(2) %></div>
+                <div class="order-total">$<%= displayTotal.toFixed(2) %></div>
               </div>
 
               <div class="col-md-4 text-md-end">

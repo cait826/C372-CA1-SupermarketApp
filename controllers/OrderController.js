@@ -72,7 +72,9 @@ const OrderController = {
             const orderObj = result.order || {};
             const items = Array.isArray(result.items) ? result.items : [];
             const total = Number(orderObj.total_price || 0);
-            const sessionPending = (req.session && req.session.pendingPayment) ? req.session.pendingPayment : null;
+            const sessionPending = (req.session && (req.session.pendingPayment || req.session.lastPaymentSummary))
+                ? (req.session.pendingPayment || req.session.lastPaymentSummary)
+                : null;
             const paidTotal = Number(sessionPending && typeof sessionPending.total !== 'undefined' ? sessionPending.total : total);
             const pointsUsed = Math.max(0, Math.floor(Number(sessionPending && sessionPending.pointsToUse || 0)));
             const originalTotal = Number(sessionPending && typeof sessionPending.originalTotal !== 'undefined' ? sessionPending.originalTotal : total);
@@ -106,19 +108,30 @@ const OrderController = {
                         }
                         User.getLoyaltyPoints(userId, (pErr, points) => {
                             if (pErr) console.error('User.getLoyaltyPoints error (checkoutconfirm):', pErr);
-                            return res.render('checkoutconfirm', {
-                                orderCompleted: true,
-                                order: orderObj,
-                                items: items,
-                                total: total,
-                                reviewExists: reviewExists,
-                                user: req.session.user,
-                            pointsEarned: pointsEarned,
-                            loyaltyPoints: Number(points || 0),
-                            originalTotal: originalTotal,
-                            pointsUsed: pointsUsed,
-                            paidTotal: paidTotal
-                        });
+                            Transaction.findLatestPaymentForOrder(orderId, (payErr, payRow) => {
+                                if (payErr) console.error('Transaction.findLatestPaymentForOrder error (checkoutconfirm):', payErr);
+                                const paymentProvider = payRow && payRow.payment_provider ? payRow.payment_provider : null;
+                                const paymentAmount = payRow && payRow.amount ? Number(payRow.amount || 0) : null;
+                                const viewData = {
+                                    orderCompleted: true,
+                                    order: orderObj,
+                                    items: items,
+                                    total: total,
+                                    reviewExists: reviewExists,
+                                    user: req.session.user,
+                                    pointsEarned: pointsEarned,
+                                    loyaltyPoints: Number(points || 0),
+                                    originalTotal: originalTotal,
+                                    pointsUsed: pointsUsed,
+                                    paidTotal: paidTotal,
+                                    paymentProvider: paymentProvider,
+                                    paymentAmount: paymentAmount
+                                };
+                                res.render('checkoutconfirm', viewData);
+                                try { delete req.session.pendingPayment; } catch (e) {}
+                                try { delete req.session.lastPaymentSummary; } catch (e) {}
+                                return;
+                            });
                         });
                     });
                 })
@@ -135,22 +148,33 @@ const OrderController = {
                         }
                         User.getLoyaltyPoints(userId, (pErr, points) => {
                             if (pErr) console.error('User.getLoyaltyPoints error (checkoutconfirm):', pErr);
-                            return res.render('checkoutconfirm', {
+                            Transaction.findLatestPaymentForOrder(orderId, (payErr, payRow) => {
+                                if (payErr) console.error('Transaction.findLatestPaymentForOrder error (checkoutconfirm):', payErr);
+                                const paymentProvider = payRow && payRow.payment_provider ? payRow.payment_provider : null;
+                                const paymentAmount = payRow && payRow.amount ? Number(payRow.amount || 0) : null;
+                            const viewData = {
                                 orderCompleted: true,
                                 order: orderObj,
                                 items: items,
                                 total: total,
                                 reviewExists: reviewExists,
                                 user: req.session.user,
-                            pointsEarned: pointsEarned,
-                            loyaltyPoints: Number(points || 0),
-                            originalTotal: originalTotal,
-                            pointsUsed: pointsUsed,
-                            paidTotal: paidTotal
-                        });
+                                pointsEarned: pointsEarned,
+                                loyaltyPoints: Number(points || 0),
+                                originalTotal: originalTotal,
+                                pointsUsed: pointsUsed,
+                                paidTotal: paidTotal,
+                                paymentProvider: paymentProvider,
+                                paymentAmount: paymentAmount
+                            };
+                            res.render('checkoutconfirm', viewData);
+                            try { delete req.session.pendingPayment; } catch (e) {}
+                            try { delete req.session.lastPaymentSummary; } catch (e) {}
+                            return;
                         });
                     });
                 });
+        });
         });
     },
 
@@ -187,11 +211,298 @@ const OrderController = {
                         o.refundProviderStatus = null;
                     }
 
-                    pending--;
-                    if (pending === 0) {
-                        return res.render('manageOrder', { orders: orders, user: req.session.user });
-                    }
+                    // attach payment provider info for admin view
+                    Transaction.findLatestPaymentForOrder(o.id, (pErr, pRow) => {
+                        if (pErr) {
+                            console.error('Transaction.findLatestPaymentForOrder error for order', o.id, pErr);
+                            o.paymentProvider = null;
+                            o.paymentAmount = null;
+                            o.paymentStatus = null;
+                        } else if (pRow) {
+                            o.paymentProvider = pRow.payment_provider || null;
+                            o.paymentAmount = Number(pRow.amount || 0);
+                            o.paymentStatus = pRow.status || null;
+                        } else {
+                            o.paymentProvider = null;
+                            o.paymentAmount = null;
+                            o.paymentStatus = null;
+                        }
+
+                        pending--;
+                        if (pending === 0) {
+                            return res.render('manageOrder', { orders: orders, user: req.session.user });
+                        }
+                    });
                 });
+            });
+        });
+    },
+
+    // Admin: list payment transactions for management view
+    listPaymentsAdmin(req, res) {
+        if (!req.session.user) return res.status(401).send('Unauthorized');
+        const user = req.session.user;
+        const isAdmin = Boolean(user.isAdmin || user.is_admin || user.role === 'admin' || user.username === 'admin');
+        if (!isAdmin) return res.status(403).send('Forbidden');
+
+        const sql = `
+            SELECT t.id, t.order_id, t.users_id, t.payment_provider, t.provider_order_id, t.amount, t.currency,
+                   t.status, t.created_at,
+                   u.username, u.email,
+                   o.total_price, o.status AS order_status
+            FROM transactions t
+            LEFT JOIN users u ON t.users_id = u.id
+            LEFT JOIN orders o ON t.order_id = o.id
+            WHERE t.payment_provider IN ('paypal','nets','stripe','wallet','points')
+            ORDER BY o.id DESC, t.id DESC
+        `;
+
+        db.query(sql, (err, rows) => {
+            if (err) {
+                console.error('listPaymentsAdmin query error:', err);
+                return res.status(500).send('Database error');
+            }
+            const payments = rows || [];
+
+            const refundSql = `
+                SELECT t.id, t.order_id, t.users_id, t.amount, t.currency, t.reason, t.provider_payer_id, t.created_at,
+                       u.username, u.email,
+                       o.total_price, o.status AS order_status, o.refund_requested, o.refund_approved
+                FROM transactions t
+                LEFT JOIN users u ON t.users_id = u.id
+                LEFT JOIN orders o ON t.order_id = o.id
+                WHERE t.payment_provider = 'refund_request'
+                ORDER BY o.id DESC, t.id DESC
+            `;
+            const refundSqlFallback = `
+                SELECT t.id, t.order_id, t.users_id, t.amount, t.currency, t.reason, t.provider_payer_id, t.created_at,
+                       u.username, u.email,
+                       o.total_price, o.status AS order_status
+                FROM transactions t
+                LEFT JOIN users u ON t.users_id = u.id
+                LEFT JOIN orders o ON t.order_id = o.id
+                WHERE t.payment_provider = 'refund_request'
+                ORDER BY o.id DESC, t.id DESC
+            `;
+
+            const handleRefundRows = (refundRows) => {
+                const refunds = (refundRows || []).map(r => ({
+                    ...r,
+                    reason: r.reason || r.provider_payer_id || null
+                }));
+                const ordersSql = `
+                    SELECT o.id AS order_id, o.users_id, o.total_price, o.status AS order_status,
+                           o.refund_requested, o.refund_approved,
+                           u.username, u.email
+                    FROM orders o
+                    LEFT JOIN users u ON o.users_id = u.id
+                    WHERE o.refund_requested = 1
+                    ORDER BY o.id DESC
+                `;
+                const ordersSqlFallback = `
+                    SELECT o.id AS order_id, o.users_id, o.total_price, o.status AS order_status,
+                           u.username, u.email
+                    FROM orders o
+                    LEFT JOIN users u ON o.users_id = u.id
+                    ORDER BY o.id DESC
+                `;
+
+                db.query(ordersSql, (oErr, oRows) => {
+                    if (oErr && oErr.code === 'ER_BAD_FIELD_ERROR') {
+                        return db.query(ordersSqlFallback, (oErr2, oRows2) => {
+                            if (oErr2) {
+                                console.error('listPaymentsAdmin refund orders query error:', oErr2);
+                                return res.render('managepayments', { payments, refunds, user: req.session.user });
+                            }
+                            const existingOrderIds = new Set(refunds.map(r => Number(r.order_id)));
+                            (oRows2 || []).forEach(o => {
+                                const oid = Number(o.order_id);
+                                if (!existingOrderIds.has(oid) && o.order_status === 'Refunded') {
+                                    refunds.push({
+                                        id: null,
+                                        order_id: oid,
+                                        users_id: o.users_id,
+                                        amount: Number(o.total_price || 0),
+                                        currency: 'SGD',
+                                        reason: null,
+                                        created_at: null,
+                                        username: o.username,
+                                        email: o.email,
+                                        order_status: o.order_status,
+                                        refund_status: 'Fulfilled'
+                                    });
+                                }
+                            });
+                            const paymentByOrder = {};
+                            const paymentAmountByOrder = {};
+                            payments.forEach(p => {
+                                if (p.order_id && !paymentByOrder[p.order_id]) {
+                                    paymentByOrder[p.order_id] = p.payment_provider;
+                                    if (typeof p.amount !== 'undefined' && p.amount !== null) {
+                                        paymentAmountByOrder[p.order_id] = Number(p.amount || 0);
+                                    }
+                                }
+                            });
+
+                            const ids = Array.from(new Set(refunds.map(r => Number(r.order_id)).filter(Boolean)));
+                            const applyStatus = (latestByOrder) => {
+                                refunds.forEach(r => {
+                                    if (!r.payment_provider && r.order_id && paymentByOrder[r.order_id]) {
+                                        r.payment_provider = paymentByOrder[r.order_id];
+                                    }
+                                    if (r.order_id && typeof paymentAmountByOrder[r.order_id] !== 'undefined') {
+                                        r.display_amount = Number(paymentAmountByOrder[r.order_id] || 0);
+                                    }
+                                    const approved = Boolean(
+                                        r.refund_approved ||
+                                        r.refundApproved ||
+                                        r.order_status === 'Refunded' ||
+                                        r.status === 'Fulfilled'
+                                    );
+                                    if (approved) {
+                                        r.refund_status = 'Fulfilled';
+                                    } else if (latestByOrder && r.created_at && latestByOrder[r.order_id]) {
+                                        const outcomeAt = latestByOrder[r.order_id];
+                                        if (new Date(outcomeAt).getTime() > new Date(r.created_at).getTime()) {
+                                            r.refund_status = 'Fulfilled';
+                                        } else {
+                                            r.refund_status = 'Pending';
+                                        }
+                                    } else {
+                                        r.refund_status = 'Pending';
+                                    }
+                                });
+                                return res.render('managepayments', { payments, refunds, user: req.session.user });
+                            };
+
+                            if (!ids.length) return applyStatus(null);
+                            const placeholders = ids.map(() => '?').join(',');
+                            const outcomeSql = `
+                                SELECT order_id, created_at
+                                FROM transactions
+                                WHERE order_id IN (${placeholders})
+                                  AND payment_provider IN ('paypal','nets','stripe')
+                                  AND UPPER(status) IN ('REFUNDED','COMPLETED','SUCCEEDED')
+                                ORDER BY created_at DESC
+                            `;
+                            return db.query(outcomeSql, ids, (outErr, outRows) => {
+                                const latestByOrder = {};
+                                if (!outErr) {
+                                    (outRows || []).forEach(r => {
+                                        if (!latestByOrder[r.order_id]) latestByOrder[r.order_id] = r.created_at;
+                                    });
+                                }
+                                return applyStatus(latestByOrder);
+                            });
+                        });
+                    }
+                    if (oErr) {
+                        console.error('listPaymentsAdmin refund orders query error:', oErr);
+                        return res.render('managepayments', { payments, refunds, user: req.session.user });
+                    }
+
+                    // Add missing refund requests that do not have a refund_request transaction
+                    const existingOrderIds = new Set(refunds.map(r => Number(r.order_id)));
+                    (oRows || []).forEach(o => {
+                        const oid = Number(o.order_id);
+                        if (!existingOrderIds.has(oid)) {
+                            refunds.push({
+                                id: null,
+                                order_id: oid,
+                                users_id: o.users_id,
+                                amount: Number(o.total_price || 0),
+                                currency: 'SGD',
+                                reason: null,
+                                created_at: null,
+                                username: o.username,
+                                email: o.email,
+                                order_status: o.order_status,
+                                refund_requested: o.refund_requested,
+                                refund_approved: o.refund_approved
+                            });
+                        }
+                    });
+
+                    // Attach original payment provider and set status (Fulfilled only if refund was processed)
+                    const paymentByOrder = {};
+                    const paymentAmountByOrder = {};
+                    payments.forEach(p => {
+                        if (p.order_id && !paymentByOrder[p.order_id]) {
+                            paymentByOrder[p.order_id] = p.payment_provider;
+                            if (typeof p.amount !== 'undefined' && p.amount !== null) {
+                                paymentAmountByOrder[p.order_id] = Number(p.amount || 0);
+                            }
+                        }
+                    });
+
+                    const ids = Array.from(new Set(refunds.map(r => Number(r.order_id)).filter(Boolean)));
+                    const applyStatus = (latestByOrder) => {
+                        refunds.forEach(r => {
+                            if (!r.payment_provider && r.order_id && paymentByOrder[r.order_id]) {
+                                r.payment_provider = paymentByOrder[r.order_id];
+                            }
+                            if (r.order_id && typeof paymentAmountByOrder[r.order_id] !== 'undefined') {
+                                r.display_amount = Number(paymentAmountByOrder[r.order_id] || 0);
+                            }
+                            const approved = Boolean(
+                                r.refund_approved ||
+                                r.refundApproved ||
+                                r.order_status === 'Refunded' ||
+                                r.status === 'Fulfilled'
+                            );
+                            if (approved) {
+                                r.refund_status = 'Fulfilled';
+                            } else if (latestByOrder && r.created_at && latestByOrder[r.order_id]) {
+                                const outcomeAt = latestByOrder[r.order_id];
+                                if (new Date(outcomeAt).getTime() > new Date(r.created_at).getTime()) {
+                                    r.refund_status = 'Fulfilled';
+                                } else {
+                                    r.refund_status = 'Pending';
+                                }
+                            } else {
+                                r.refund_status = 'Pending';
+                            }
+                        });
+                        return res.render('managepayments', { payments, refunds, user: req.session.user });
+                    };
+
+                    if (!ids.length) return applyStatus(null);
+                    const placeholders = ids.map(() => '?').join(',');
+                    const outcomeSql = `
+                        SELECT order_id, created_at
+                        FROM transactions
+                        WHERE order_id IN (${placeholders})
+                          AND payment_provider IN ('paypal','nets','stripe')
+                          AND UPPER(status) IN ('REFUNDED','COMPLETED','SUCCEEDED')
+                        ORDER BY created_at DESC
+                    `;
+                    return db.query(outcomeSql, ids, (outErr, outRows) => {
+                        const latestByOrder = {};
+                        if (!outErr) {
+                            (outRows || []).forEach(r => {
+                                if (!latestByOrder[r.order_id]) latestByOrder[r.order_id] = r.created_at;
+                            });
+                        }
+                        return applyStatus(latestByOrder);
+                    });
+                });
+            };
+
+            db.query(refundSql, (rErr, refundRows) => {
+                if (rErr && rErr.code === 'ER_BAD_FIELD_ERROR') {
+                    return db.query(refundSqlFallback, (rErr2, refundRows2) => {
+                        if (rErr2) {
+                            console.error('listPaymentsAdmin refund query error:', rErr2);
+                            return res.render('managepayments', { payments, refunds: [], user: req.session.user });
+                        }
+                        return handleRefundRows(refundRows2);
+                    });
+                }
+                if (rErr) {
+                    console.error('listPaymentsAdmin refund query error:', rErr);
+                    return res.render('managepayments', { payments, refunds: [], user: req.session.user });
+                }
+                return handleRefundRows(refundRows);
             });
         });
     },
@@ -221,7 +532,12 @@ const OrderController = {
             }
 
             // order may already be normalized by model as { order, items }
-            res.render('invoice', { order: orderObj, items: result.items || [], user: req.session.user });
+            Transaction.findLatestPaymentForOrder(orderId, (pErr, pRow) => {
+                if (pErr) console.error('Transaction.findLatestPaymentForOrder error (invoice):', pErr);
+                const paymentProvider = pRow && pRow.payment_provider ? pRow.payment_provider : null;
+                const paymentAmount = pRow && pRow.amount ? Number(pRow.amount || 0) : null;
+                res.render('invoice', { order: orderObj, items: result.items || [], user: req.session.user, paymentProvider, paymentAmount });
+            });
         });
     },
 
@@ -242,8 +558,13 @@ const OrderController = {
                 return res.status(404).send('Order not found');
             }
 
-            // Render invoice without ownership checks
-            return res.render('invoice', { order: result.order, items: result.items || [], user: req.session.user });
+            // Attach payment provider for invoice
+            Transaction.findLatestPaymentForOrder(orderId, (pErr, pRow) => {
+                if (pErr) console.error('Transaction.findLatestPaymentForOrder error (invoice admin):', pErr);
+                const paymentProvider = pRow && pRow.payment_provider ? pRow.payment_provider : null;
+                const paymentAmount = pRow && pRow.amount ? Number(pRow.amount || 0) : null;
+                return res.render('invoice', { order: result.order, items: result.items || [], user: req.session.user, paymentProvider, paymentAmount });
+            });
         });
     },
 
@@ -375,23 +696,33 @@ const OrderController = {
                         o.reviewExists = Boolean(exists);
                     }
 
-                    // If refundRequested not set by DB, check transactions for a refund_request
-                    if (!o.refundRequested) {
-                        Transaction.findLatestByOrder(oid, 'refund_request', (txErr, txRow) => {
-                            if (!txErr && txRow) o.refundRequested = true;
+                    // Attach latest payment info for discounted display
+                    Transaction.findLatestPaymentForOrder(oid, (pErr, pRow) => {
+                        if (pErr) {
+                            console.error('Transaction.findLatestPaymentForOrder error for order', oid, pErr);
+                        } else if (pRow && pRow.amount != null) {
+                            o.paid_total = Number(pRow.amount || 0);
+                            o.payment_provider = pRow.payment_provider || null;
+                        }
+
+                        // If refundRequested not set by DB, check transactions for a refund_request
+                        if (!o.refundRequested) {
+                            Transaction.findLatestByOrder(oid, 'refund_request', (txErr, txRow) => {
+                                if (!txErr && txRow) o.refundRequested = true;
+                                pending--;
+                                if (pending === 0) {
+                                    const visible = orders.filter(rr => !rr.refundRequested);
+                                    return res.render('order_history', { orders: visible, user: req.session.user });
+                                }
+                            });
+                        } else {
                             pending--;
                             if (pending === 0) {
                                 const visible = orders.filter(rr => !rr.refundRequested);
                                 return res.render('order_history', { orders: visible, user: req.session.user });
                             }
-                        });
-                    } else {
-                        pending--;
-                        if (pending === 0) {
-                            const visible = orders.filter(rr => !rr.refundRequested);
-                            return res.render('order_history', { orders: visible, user: req.session.user });
                         }
-                    }
+                    });
                 });
             });
             });
@@ -402,61 +733,281 @@ const OrderController = {
         if (!req.session.user) return res.status(401).send('Unauthorized');
         const userId = Number(req.session.user.id);
         // Query transactions for this user where payment_provider is 'refund_request'
-        const txSql = `SELECT t.*, o.total_price, o.order_date, o.status as order_status FROM transactions t LEFT JOIN orders o ON t.order_id = o.id WHERE t.users_id = ? AND t.payment_provider = 'refund_request' ORDER BY t.id DESC`;
+        const txSql = `
+            SELECT t.*, o.total_price, o.order_date, o.status as order_status, o.refund_requested, o.refund_approved,
+                   CASE
+                       WHEN EXISTS (
+                           SELECT 1 FROM transactions t2
+                           WHERE t2.order_id = t.order_id
+                             AND t2.payment_provider IN ('paypal','nets','stripe','wallet','manual','points')
+                             AND UPPER(t2.status) IN ('REFUNDED','COMPLETED','SUCCEEDED')
+                             AND t2.created_at >= t.created_at
+                       ) THEN 'Fulfilled'
+                       WHEN o.refund_approved = 1 OR o.status = 'Refunded' THEN 'Fulfilled'
+                       ELSE t.status
+                   END AS display_status
+            FROM transactions t
+            LEFT JOIN orders o ON t.order_id = o.id
+            WHERE t.users_id = ? AND t.payment_provider = 'refund_request'
+            ORDER BY t.id DESC
+        `;
+        const txSqlFallback = `
+            SELECT t.*, o.total_price, o.order_date, o.status as order_status,
+                   CASE
+                       WHEN EXISTS (
+                           SELECT 1 FROM transactions t2
+                           WHERE t2.order_id = t.order_id
+                             AND t2.payment_provider IN ('paypal','nets','stripe','wallet','manual','points')
+                             AND UPPER(t2.status) IN ('REFUNDED','COMPLETED','SUCCEEDED')
+                             AND t2.created_at >= t.created_at
+                       ) THEN 'Fulfilled'
+                       WHEN o.status = 'Refunded' THEN 'Fulfilled'
+                       ELSE t.status
+                   END AS display_status
+            FROM transactions t
+            LEFT JOIN orders o ON t.order_id = o.id
+            WHERE t.users_id = ? AND t.payment_provider = 'refund_request'
+            ORDER BY t.id DESC
+        `;
 
-        db.query(txSql, [userId], (err, rows) => {
-            if (err) {
-                console.error('Failed to fetch refund transactions for user:', err);
-                req.flash('error', 'Unable to load refund requests');
-                return res.redirect('/order_history');
-            }
-
+        const handleTxRows = (rows) => {
             const refunds = (rows || []).map(r => ({
                 id: r.id,
                 order_id: r.order_id,
                 amount: Number(r.amount || 0),
-                status: r.status || 'Requested',
+                status: (['fulfilled', 'refunded', 'completed', 'succeeded'].includes(String(r.display_status || r.status || '').toLowerCase()) || r.refund_approved || r.order_status === 'Refunded') ? 'Fulfilled' : 'Requested',
                 reason: r.reason || r.provider_payer_id || null,
                 created_at: r.created_at || r.createdAt || null,
                 order_total: Number(r.total_price || 0),
                 order_date: r.order_date,
-                order_status: r.order_status
+                order_status: r.order_status,
+                refund_approved: r.refund_approved,
+                refund_requested: r.refund_requested
             }));
 
             // Also include orders that have refund_requested flag set but no corresponding refund_request transaction
-            const ordersSql = `SELECT id as order_id, total_price, order_date, status as order_status FROM orders WHERE users_id = ? AND refund_requested = 1 ORDER BY id DESC`;
+            const ordersSql = `SELECT id as order_id, total_price, order_date, status as order_status, refund_requested, refund_approved FROM orders WHERE users_id = ? AND refund_requested = 1 ORDER BY id DESC`;
+            const ordersSqlFallback = `SELECT id as order_id, total_price, order_date, status as order_status FROM orders WHERE users_id = ? ORDER BY id DESC`;
+
             db.query(ordersSql, [userId], (oErr, oRows) => {
+                if (oErr && oErr.code === 'ER_BAD_FIELD_ERROR') {
+                    return db.query(ordersSqlFallback, [userId], (oErr2, oRows2) => {
+                        if (oErr2) {
+                            console.error('Failed to fetch orders (fallback):', oErr2);
+                            return res.render('refund_orders', { refunds: refunds, user: req.session.user });
+                        }
+                        const txOrderIds = new Set((rows || []).map(r => Number(r.order_id)));
+                        (oRows2 || []).forEach(or => {
+                            if (!txOrderIds.has(Number(or.order_id)) && or.order_status === 'Refunded') {
+                                refunds.push({
+                                    id: null,
+                                    order_id: or.order_id,
+                                    amount: Number(or.total_price || 0),
+                                    status: 'Fulfilled',
+                                    reason: null,
+                                    created_at: null,
+                                    order_total: Number(or.total_price || 0),
+                                    order_date: or.order_date,
+                                    order_status: or.order_status
+                                });
+                            }
+                        });
+                        refunds.sort((a, b) => {
+                            const aKey = a.created_at ? new Date(a.created_at).getTime() : (a.order_id || 0);
+                            const bKey = b.created_at ? new Date(b.created_at).getTime() : (b.order_id || 0);
+                            return bKey - aKey;
+                        });
+                        return res.render('refund_orders', { refunds: refunds, user: req.session.user });
+                    });
+                }
                 if (oErr) {
                     console.error('Failed to fetch orders with refund_requested flag:', oErr);
-                    // still render what we have from transactions
-                    return res.render('refund_orders', { refunds: refunds, user: req.session.user });
-                }
+                return res.render('refund_orders', { refunds: refunds, user: req.session.user });
+            }
 
-                const txOrderIds = new Set((rows || []).map(r => Number(r.order_id)));
+            const txOrderIds = new Set((rows || []).map(r => Number(r.order_id)));
                 (oRows || []).forEach(or => {
                     if (!txOrderIds.has(Number(or.order_id))) {
                         refunds.push({
                             id: null,
                             order_id: or.order_id,
                             amount: Number(or.total_price || 0),
-                            status: 'Requested',
+                            status: (or.refund_approved || or.order_status === 'Refunded') ? 'Fulfilled' : 'Requested',
                             reason: null,
                             created_at: null,
                             order_total: Number(or.total_price || 0),
                             order_date: or.order_date,
-                            order_status: or.order_status
+                            order_status: or.order_status,
+                            refund_approved: or.refund_approved,
+                            refund_requested: or.refund_requested
                         });
                     }
                 });
 
-                // Sort refunds by order_id or created_at descending (keep transactions first)
                 refunds.sort((a, b) => {
                     const aKey = a.created_at ? new Date(a.created_at).getTime() : (a.order_id || 0);
                     const bKey = b.created_at ? new Date(b.created_at).getTime() : (b.order_id || 0);
                     return bKey - aKey;
                 });
 
-                return res.render('refund_orders', { refunds: refunds, user: req.session.user });
+                // Mark fulfilled only if a later provider transaction exists after refund_request
+                const ids = Array.from(new Set(refunds.map(r => Number(r.order_id)).filter(Boolean)));
+                if (!ids.length) {
+                    return res.render('refund_orders', { refunds: refunds, user: req.session.user });
+                }
+                const placeholders = ids.map(() => '?').join(',');
+                const outcomeSql = `
+                    SELECT order_id, users_id, amount, created_at, status, provider_order_id
+                    FROM transactions
+                    WHERE (order_id IN (${placeholders}) OR (order_id IS NULL AND users_id = ?))
+                      AND payment_provider IN ('paypal','nets','stripe','wallet','manual','points')
+                    ORDER BY created_at DESC
+                `;
+                const outcomeParams = ids.concat([userId]);
+                return db.query(outcomeSql, outcomeParams, (outErr, outRows) => {
+                    if (!outErr) {
+                        const latestByOrder = {};
+                        const statusByOrder = {};
+                        const providerRefByOrder = {};
+                        const fallbackByAmount = {};
+                        const unlinkedOutcomes = [];
+                        const isSuccessful = (status, providerRef) => {
+                            const s = String(status || '').toLowerCase();
+                            return (
+                                ['refunded', 'completed', 'succeeded', 'success'].includes(s) ||
+                                (providerRef && !['failed', 'pending'].includes(s))
+                            );
+                        };
+                        (outRows || []).forEach(r => {
+                            const oid = (r.order_id == null || Number(r.order_id) === 0) ? null : Number(r.order_id);
+                            if (oid && !latestByOrder[oid]) {
+                                latestByOrder[oid] = r.created_at;
+                                statusByOrder[oid] = String(r.status || '').toLowerCase();
+                                providerRefByOrder[oid] = r.provider_order_id || null;
+                            } else if (!oid && r.users_id) {
+                                const amtKey = (r.amount != null) ? Number(r.amount || 0).toFixed(2) : null;
+                                if (amtKey && !fallbackByAmount[amtKey]) {
+                                    fallbackByAmount[amtKey] = {
+                                        created_at: r.created_at,
+                                        status: String(r.status || '').toLowerCase(),
+                                        provider_ref: r.provider_order_id || null
+                                    };
+                                }
+                                unlinkedOutcomes.push({
+                                    created_at: r.created_at,
+                                    amount: (r.amount != null) ? Number(r.amount || 0) : null,
+                                    status: String(r.status || '').toLowerCase(),
+                                    provider_ref: r.provider_order_id || null
+                                });
+                            }
+                        });
+                        // Newest first for quick scans
+                        unlinkedOutcomes.sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+                        refunds.forEach(r => {
+                            const outcomeAt = latestByOrder[r.order_id];
+                            const outcomeStatus = statusByOrder[r.order_id] || '';
+                            const providerRef = providerRefByOrder[r.order_id];
+
+                            const looksSuccessful = isSuccessful(outcomeStatus, providerRef);
+
+                            if (!looksSuccessful) {
+                                const amtKey = Number(r.amount || 0).toFixed(2);
+                                const fb = fallbackByAmount[amtKey];
+                                if (!fb) return;
+                                const fbLooksSuccessful = isSuccessful(fb.status, fb.provider_ref);
+                                if (!fbLooksSuccessful) return;
+                                r.status = 'Fulfilled';
+                                return;
+                            }
+                            if (outcomeAt) r.status = 'Fulfilled';
+
+                            // If still Requested and no order-linked outcome, try time-based match to unlinked refunds
+                            if (r.status !== 'Fulfilled' && r.created_at && !outcomeAt) {
+                                const reqTime = new Date(r.created_at).getTime();
+                                const weekMs = 7 * 24 * 60 * 60 * 1000;
+                                const match = unlinkedOutcomes.find(uo => {
+                                    if (!isSuccessful(uo.status, uo.provider_ref)) return false;
+                                    const uTime = new Date(uo.created_at || 0).getTime();
+                                    if (!uTime) return false;
+                                    if (uTime < reqTime) return false;
+                                    if ((uTime - reqTime) > weekMs) return false;
+                                    return true;
+                                });
+                                if (match) r.status = 'Fulfilled';
+                            }
+                        });
+                    }
+                    return res.render('refund_orders', { refunds: refunds, user: req.session.user });
+                });
+            });
+        };
+
+        db.query(txSql, [userId], (err, rows) => {
+            if (err && err.code === 'ER_BAD_FIELD_ERROR') {
+                return db.query(txSqlFallback, [userId], (err2, rows2) => {
+                    if (err2) {
+                        console.error('Failed to fetch refund transactions for user:', err2);
+                        req.flash('error', 'Unable to load refund requests');
+                        return res.redirect('/order_history');
+                    }
+                    return handleTxRows(rows2);
+                });
+            }
+            if (err) {
+                console.error('Failed to fetch refund transactions for user:', err);
+                req.flash('error', 'Unable to load refund requests');
+                return res.redirect('/order_history');
+            }
+                return handleTxRows(rows);
+        });
+    },
+
+    // Admin: debug refund status for a single order
+    debugRefundStatus(req, res) {
+        if (!req.session.user) return res.status(401).send('Unauthorized');
+        const user = req.session.user;
+        const isAdmin = Boolean(user.isAdmin || user.is_admin || user.role === 'admin' || user.username === 'admin');
+        if (!isAdmin) return res.status(403).send('Forbidden');
+
+        const orderId = parseInt(req.params.id || req.params.orderId, 10);
+        if (Number.isNaN(orderId)) return res.status(400).send('Invalid order id');
+
+        Order.getById(orderId, (oErr, result) => {
+            if (oErr) return res.status(500).json({ error: 'Order lookup failed', detail: oErr.message || String(oErr) });
+            if (!result || !result.order) return res.status(404).json({ error: 'Order not found' });
+
+            const orderObj = result.order || {};
+            const ownerId = Number(orderObj.userId || 0);
+
+            const txSql = `
+                SELECT id, order_id, users_id, payment_provider, provider_order_id, provider_payer_id,
+                       amount, currency, status, reason, created_at
+                FROM transactions
+                WHERE order_id = ?
+                ORDER BY id DESC
+            `;
+            const unlinkedSql = `
+                SELECT id, order_id, users_id, payment_provider, provider_order_id, provider_payer_id,
+                       amount, currency, status, reason, created_at
+                FROM transactions
+                WHERE order_id IS NULL
+                  AND users_id = ?
+                  AND payment_provider IN ('paypal','nets','stripe','wallet','manual','points')
+                ORDER BY id DESC
+            `;
+
+            db.query(txSql, [orderId], (txErr, txRows) => {
+                if (txErr) return res.status(500).json({ error: 'Transaction lookup failed', detail: txErr.message || String(txErr) });
+                db.query(unlinkedSql, [ownerId], (uErr, uRows) => {
+                    if (uErr) return res.status(500).json({ error: 'Unlinked refund lookup failed', detail: uErr.message || String(uErr) });
+                    return res.json({
+                        order: orderObj,
+                        refund_request: (txRows || []).filter(r => r.payment_provider === 'refund_request'),
+                        refund_outcomes: (txRows || []).filter(r => ['paypal','nets','stripe','wallet','manual','points'].includes(r.payment_provider)),
+                        all_for_order: txRows || [],
+                        unlinked_outcomes_for_user: uRows || []
+                    });
+                });
             });
         });
     },
@@ -1037,7 +1588,12 @@ const OrderController = {
                         Cart.clearByUser(userId, (clearErr) => {
                             if (clearErr) console.error('Cart.clearByUser error after finalizeOrder:', clearErr);
 
-                            // Clear any pendingPayment in session if present
+                            // Preserve pendingPayment summary for checkout confirmation, then clear
+                            try {
+                                if (req.session && req.session.pendingPayment) {
+                                    req.session.lastPaymentSummary = { ...req.session.pendingPayment };
+                                }
+                            } catch (e) {}
                             try { delete req.session.pendingPayment; } catch (e) {}
 
                             const total = Number(maybeTotal || 0);

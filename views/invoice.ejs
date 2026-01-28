@@ -64,6 +64,16 @@
               <div class="muted">Status</div>
               <div class="muted"><%= order.status %></div>
             </div>
+            <div class="d-flex justify-content-between">
+              <div class="muted">Payment</div>
+              <div class="muted"><%= paymentProvider ? String(paymentProvider).toUpperCase() : '-' %></div>
+            </div>
+            <% if (typeof paymentAmount !== 'undefined' && paymentAmount !== null) { %>
+              <div class="d-flex justify-content-between">
+                <div class="muted">Payment amount</div>
+                <div class="muted">$<%= Number(paymentAmount || 0).toFixed(2) %></div>
+              </div>
+            <% } %>
           </div>
         </div>
       </div>

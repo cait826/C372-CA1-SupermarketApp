@@ -1,6 +1,7 @@
 // ...existing code...
 const Product = require('../models/Product');
 const User = require('../models/User');
+const Transaction = require('../models/Transaction');
 
 function isAdmin(req) {
     return req.session.user && req.session.user.role === 'admin';
@@ -47,7 +48,30 @@ const UserController = {
 
         User.getAll((err, users) => {
             if (err) return res.status(500).send('Database error');
-            res.render('manageuser', { users, user: req.session.user });
+            const list = Array.isArray(users) ? users : [];
+            const userIds = list.map(u => u.id);
+
+            Transaction.getPaymentSummaryForUsers(userIds, (txErr, rows) => {
+                if (txErr) console.error('getPaymentSummaryForUsers error:', txErr);
+
+                const map = {};
+                (rows || []).forEach(r => {
+                    map[r.users_id] = {
+                        providers: r.providers || '',
+                        count: Number(r.payment_count || 0),
+                        lastPaymentAt: r.last_payment_at || null
+                    };
+                });
+
+                list.forEach(u => {
+                    const s = map[u.id] || { providers: '', count: 0, lastPaymentAt: null };
+                    u.paymentProviders = s.providers;
+                    u.paymentCount = s.count;
+                    u.lastPaymentAt = s.lastPaymentAt;
+                });
+
+                res.render('manageuser', { users: list, user: req.session.user });
+            });
         });
     },
 

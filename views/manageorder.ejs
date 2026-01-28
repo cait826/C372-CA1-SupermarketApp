@@ -112,6 +112,7 @@
           <li class="nav-item"><a class="nav-link" href="/addProduct">Add Product</a></li>
           <li class="nav-item"><a class="nav-link" href="/manageuser">Manage Users</a></li>
           <li class="nav-item"><a class="nav-link active" href="/manageOrders">Manage Orders</a></li>
+          <li class="nav-item"><a class="nav-link" href="/managePayments">Manage Payments</a></li>
           <li class="nav-item"><a class="nav-link" href="/logout">Logout</a></li>
         </ul>
       </div>
@@ -156,8 +157,8 @@
                 <th>Username</th>
                 <th>Date</th>
                 <th>Total Price</th>
+                <th>Paid Via</th>
                 <th class="text-center">Status</th>
-                <th class="text-center">Refund</th>
                 <th class="text-end">Actions</th>
               </tr>
             </thead>
@@ -184,6 +185,17 @@
                       $<%= order.total_price %>
                     </td>
 
+                    <td>
+                      <% if (order.paymentProvider) { %>
+                        <span class="badge bg-info text-dark text-uppercase"><%= order.paymentProvider %></span>
+                        <% if (order.paymentAmount) { %>
+                          <div class="small text-muted mt-1">$<%= Number(order.paymentAmount || 0).toFixed(2) %></div>
+                        <% } %>
+                      <% } else { %>
+                        <span class="text-muted">-</span>
+                      <% } %>
+                    </td>
+
                     <td class="text-center">
                       <div class="d-flex justify-content-center align-items-center gap-2">
                         <select name="status" class="form-select form-select-sm" <%= order.status === "Completed" ? "disabled" : "" %>>
@@ -200,29 +212,6 @@
                           <span class="badge-status badge-completed">Completed</span>
                         <% } %>
                       </div>
-                    </td>
-
-                    <td class="text-center">
-                      <% if (order.refundApproved) { %>
-                          <span class="badge bg-success text-white">Approved $<%= Number(order.refund_amount || order.refundAmount || order.refundProviderAmount || 0).toFixed(2) %></span>
-                        <% } else if (order.refund_requested || order.refundRequested) { %>
-                          <div class="d-flex flex-column align-items-center gap-1">
-                              <div class="d-flex align-items-center gap-2">
-                              <span class="badge bg-warning text-dark">Requested $<%= Number(order.refund_amount || order.refundAmount || order.refundProviderAmount || 0).toFixed(2) %></span>
-                              <button type="button" class="btn btn-sm btn-primary" onclick="postApprove('<%= order.id %>', false)">Approve</button>
-                              <button type="button" class="btn btn-sm btn-outline-success" onclick="postApprove('<%= order.id %>', true)">Approve &amp; Credit Wallet</button>
-                            </div>
-                            <% if (order.refundReason) { %>
-                              <div class="small text-muted text-truncate" style="max-width:320px;">Reason: <%= order.refundReason %></div>
-                            <% } %>
-
-                            <% if (order.refundProvider) { %>
-                              <div class="small text-muted mt-1">Provider: <strong><%= order.refundProvider %></strong> — <%= order.refundProviderStatus || 'Unknown' %> $<%= Number(order.refundProviderAmount || 0).toFixed(2) %></div>
-                            <% } %>
-                          </div>
-                        <% } else { %>
-                          <span class="text-muted">—</span>
-                        <% } %>
                     </td>
 
                     <td class="text-end">
@@ -251,28 +240,7 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-  <script>
-    function postApprove(orderId, creditToWallet) {
-      try {
-        const f = document.createElement('form');
-        f.method = 'POST';
-        f.action = '/manageOrders/' + encodeURIComponent(orderId) + '/refund-approve';
-        if (creditToWallet) {
-          const inp = document.createElement('input');
-          inp.type = 'hidden';
-          inp.name = 'creditToWallet';
-          inp.value = '1';
-          f.appendChild(inp);
-        }
-        // append a CSRF token or hidden inputs here if needed in future
-        document.body.appendChild(f);
-        f.submit();
-      } catch (e) {
-        console.error('Failed to submit refund-approve form', e);
-        alert('Failed to send approve request');
-      }
-    }
-  </script>
+  
   <%- include("./partials/footer") %>
 </body>
 </html>

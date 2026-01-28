@@ -32,6 +32,8 @@
   <% var pointsEarnedVal = Number((typeof pointsEarned !== 'undefined') ? pointsEarned : Math.floor(paidTotalVal || 0)); %>
   <% var loyaltyPointsVal = Number((typeof loyaltyPoints !== 'undefined') ? loyaltyPoints : 0); %>
   <% var usedPoints = pointsUsedVal > 0; %>
+  <% var paymentProviderVal = (typeof paymentProvider !== 'undefined' && paymentProvider) ? String(paymentProvider).toUpperCase() : null; %>
+  <% var paymentAmountVal = (typeof paymentAmount !== 'undefined' && paymentAmount !== null) ? Number(paymentAmount || 0) : null; %>
 
   <div class="container page-container">
     <% if (typeof orderCompleted !== 'undefined' && orderCompleted) { %>
@@ -53,6 +55,9 @@
                 <% if (usedPoints) { %>
                   <div class="muted small">Original: $<%= originalTotalVal.toFixed(2) %></div>
                   <div class="muted small">Points used: <strong><%= pointsUsedVal %></strong></div>
+                <% } %>
+                <% if (paymentProviderVal) { %>
+                  <div class="muted small">Paid via: <strong><%= paymentProviderVal %></strong></div>
                 <% } %>
                 <div class="muted mt-1">Points earned: <strong><%= pointsEarnedVal %></strong></div>
               </div>
@@ -165,6 +170,16 @@
             <div class="total-amount">$<%= paidTotalVal.toFixed(2) %></div>
           </div>
           <div class="d-flex justify-content-between align-items-center mb-2">
+            <div class="muted">Payment method</div>
+            <div><strong><%= paymentProviderVal || '-' %></strong></div>
+          </div>
+          <% if (paymentAmountVal !== null) { %>
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <div class="muted">Payment amount</div>
+              <div><strong>$<%= paymentAmountVal.toFixed(2) %></strong></div>
+            </div>
+          <% } %>
+          <div class="d-flex justify-content-between align-items-center mb-2">
             <div class="muted">Points earned</div>
             <div><strong><%= pointsEarnedVal %></strong></div>
           </div>
@@ -176,7 +191,7 @@
           <!-- Order action buttons (final screen) -->
           <div class="d-grid gap-2">
             <a href="/order_history" class="btn btn-success btn-lg w-100">View Order History</a>
-            <a href="/cart" class="btn btn-outline-secondary w-100 mt-2">Back to Cart</a>
+            <a href="/user-dashboard" class="btn btn-outline-secondary w-100 mt-2">Back to user-dashboard</a>
           </div>
         </div>
       </div>
