@@ -33,7 +33,8 @@ const UserController = {
             productName: req.body.name,
             quantity: req.body.quantity,
             price: req.body.price,
-            image: req.file ? req.file.filename : (req.body.image || null)
+            image: req.file ? req.file.filename : (req.body.image || null),
+            category: req.body.category
         };
 
         Product.add(newProduct, (err) => {
@@ -85,12 +86,12 @@ const UserController = {
             if (!existingUser) return res.status(404).send('User not found');
 
             const updatedUser = {
-                username: existingUser.username,
-                email: existingUser.email,
+                username: req.body.username || existingUser.username,
+                email: req.body.email || existingUser.email,
                 password: existingUser.password,
-                address: existingUser.address,
-                contact: existingUser.contact,
-                role: 'admin'
+                address: req.body.address || existingUser.address,
+                contact: req.body.contact || existingUser.contact,
+                role: req.body.role || existingUser.role
             };
 
             User.update(id, updatedUser, (err) => {

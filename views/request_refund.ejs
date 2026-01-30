@@ -8,6 +8,7 @@
   <%- include('./partials/theme') %>
 </head>
 <body>
+  <%- include('./partials/user_nav') %>
   <div class="container py-4">
     <h3>Request Refund for Order #<%= order.id %></h3>
     <p class="text-muted">Total: $<%= Number(order.total_price).toFixed(2) %></p>
@@ -43,7 +44,7 @@
 
       <div class="mb-3" id="otherReasonWrapper" style="display:none;">
         <label class="form-label">Please describe</label>
-        <textarea name="reason" id="reason" class="form-control" rows="4" maxlength="1000"></textarea>
+        <textarea id="reason" class="form-control" rows="4" maxlength="1000"></textarea>
       </div>
 
       <!-- Always include a hidden reason field so server receives a value for non-other selections -->

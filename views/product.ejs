@@ -33,24 +33,7 @@
   <%- include('./partials/theme') %>
 </head>
 <body>
-  <nav class="navbar navbar-expand-sm bg-dark navbar-dark">
-    <div class="container-fluid">
-      <a class="navbar-brand" href="/">Supermarket App</a>
-      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#collapsibleNavbar">
-        <span class="navbar-toggler-icon"></span>
-      </button>
-      <div class="collapse navbar-collapse" id="collapsibleNavbar">
-        <ul class="navbar-nav me-auto">
-          <% if (user && user.role === "admin") { %>
-            <li class="nav-item"><a class="nav-link" href="/inventory" style="color: #4a9eff;">Inventory</a></li>
-            <li class="nav-item"><a class="nav-link" href="/addProduct" style="color: #4a9eff;">Add new product</a></li>
-          <% } %>
-          <li class="nav-item"><a class="nav-link" href="/shopping" style="color: #4a9eff;">Shop</a></li>
-          <li class="nav-item"><a class="nav-link" href="/logout" style="color: #4a9eff;">Logout</a></li>
-        </ul>
-      </div>
-    </div>
-  </nav>
+  <%- include('./partials/user_nav') %>
 
   <div class="container product-container">
     <div class="product-card">

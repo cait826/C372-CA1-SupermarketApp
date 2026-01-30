@@ -149,7 +149,11 @@
               </tr>
             </thead>
             <tbody>
-              <% refunds.forEach(r => { %>
+              <% refunds.forEach(r => { 
+                   const rawReason = (r.reason || r.provider_payer_id || '').toString();
+                   const reasonParts = rawReason.split(',').map(s => s.trim()).filter(Boolean);
+                   const dedupReason = Array.from(new Set(reasonParts)).join(', ');
+              %>
                 <tr>
                   <td>#<%= r.id %></td>
                   <td>
@@ -175,7 +179,7 @@
                     <strong><%= (r.currency || 'SGD').toUpperCase() %> <%= Number(typeof r.display_amount !== 'undefined' ? r.display_amount : r.amount || 0).toFixed(2) %></strong>
                   </td>
                   <td>
-                    <span class="muted"><%= r.reason || r.provider_payer_id || '-' %></span>
+                    <span class="muted"><%= dedupReason || '-' %></span>
                   </td>
                   <td>
                     <% if (r.refund_status === 'Fulfilled' || r.refund_approved || r.refundApproved) { %>
@@ -188,12 +192,7 @@
                     <% if (r.refund_status === 'Fulfilled') { %>
                       <span class="badge bg-success text-white">Refund Received</span>
                     <% } else { %>
-                      <button type="button" class="btn btn-sm btn-primary me-2" onclick="postApprove('<%= r.order_id %>', false)">Approve</button>
-                      <button type="button" class="btn btn-sm btn-outline-success me-2" onclick="postApprove('<%= r.order_id %>', true)">Approve &amp; Credit Wallet</button>
-                      <% if (String(r.payment_provider || '').toLowerCase() === 'nets') { %>
-                        <button type="button" class="btn btn-sm btn-outline-info me-2" onclick="postApprove('<%= r.order_id %>', false, 'nets')">Approve via NETS</button>
-                      <% } %>
-                      <button type="button" class="btn btn-sm btn-outline-secondary" onclick="postMarkReceived('<%= r.order_id %>')">Mark Refund Received</button>
+                      <button type="button" class="btn btn-sm btn-primary" onclick="postApprove('<%= r.order_id %>', false)">Approve</button>
                     <% } %>
                   </td>
                 </tr>
@@ -211,46 +210,17 @@
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script>
-    function postApprove(orderId, creditToWallet, forceProvider) {
+    function postApprove(orderId) {
       try {
         if (!orderId) return;
         const f = document.createElement('form');
         f.method = 'POST';
         f.action = '/manageOrders/' + encodeURIComponent(orderId) + '/refund-approve';
-        if (creditToWallet) {
-          const inp = document.createElement('input');
-          inp.type = 'hidden';
-          inp.name = 'creditToWallet';
-          inp.value = '1';
-          f.appendChild(inp);
-        }
-        if (forceProvider) {
-          const inp2 = document.createElement('input');
-          inp2.type = 'hidden';
-          inp2.name = 'forceProvider';
-          inp2.value = forceProvider;
-          f.appendChild(inp2);
-        }
         document.body.appendChild(f);
         f.submit();
       } catch (e) {
         console.error('Failed to submit refund-approve form', e);
         alert('Failed to send approve request');
-      }
-    }
-  </script>
-  <script>
-    function postMarkReceived(orderId) {
-      try {
-        if (!orderId) return;
-        const f = document.createElement('form');
-        f.method = 'POST';
-        f.action = '/managePayments/' + encodeURIComponent(orderId) + '/refund-received';
-        document.body.appendChild(f);
-        f.submit();
-      } catch (e) {
-        console.error('Failed to mark refund received', e);
-        alert('Failed to mark refund received');
       }
     }
   </script>

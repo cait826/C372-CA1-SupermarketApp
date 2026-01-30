@@ -23,6 +23,7 @@
 </head>
 
 <body>
+  <%- include('./partials/user_nav') %>
   <div class="container review-container">
     <% const list = Array.isArray(items) ? items : []; %>
     <% const totalAmount = Number(total || 0); %>

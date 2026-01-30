@@ -14,6 +14,8 @@
     .stripe-card { padding:.75rem; border:1px solid #e2e8f0; border-radius:.5rem; background:#f8fafc; }
     .wallet-balance { background:#f1f5f9; border-radius:.5rem; padding:.5rem .75rem; }
     .btn-rounded { border-radius:.5rem; font-weight:600; }
+    .payment-locked { opacity: .55; filter: grayscale(0.2); pointer-events: none; }
+    .anomaly-card { border-left: 4px solid #f59e0b; background: #fff7ed; }
     footer { flex-shrink: 0; }
   </style>
   <%- include('./partials/theme') %>
@@ -25,6 +27,7 @@
         <div class="card p-4">
           <h3 class="mb-3">Payment</h3>
 
+          <% var paymentLocked = (paymentAnomaly && paymentAnomaly.flagged && !paymentAnomaly.confirmed); %>
           <div class="mb-3">
             <div class="muted small">Total payable amount</div>
             <div style="font-size:1.5rem; font-weight:700;">$<%= Number(total || 0).toFixed(2) %></div>
@@ -39,58 +42,81 @@
             <% } %>
           </div>
 
+          <% if (paymentAnomaly && paymentAnomaly.flagged) { %>
+            <div class="alert anomaly-card mb-3">
+              <div class="fw-bold mb-1">Unusual payment detected</div>
+              <div class="small">
+                <%= paymentAnomaly.reason || 'This payment is higher than your recent average.' %>
+                <% if (paymentAnomaly.count && paymentAnomaly.count > 0) { %>
+                  Recent average: $<%= Number(paymentAnomaly.avg || 0).toFixed(2) %> (last <%= paymentAnomaly.count %> payments)
+                <% } %>
+              </div>
+              <% if (paymentLocked) { %>
+                <form method="POST" action="/payment/confirm-anomaly" class="mt-2 d-flex flex-wrap gap-2 align-items-center">
+                  <input type="password" name="password" class="form-control form-control-sm" placeholder="Enter password to confirm" style="max-width:220px;" required>
+                  <button type="submit" class="btn btn-warning btn-sm">Confirm with password</button>
+                  <span class="small text-muted">Required to unlock payment methods.</span>
+                </form>
+              <% } else { %>
+                <div class="small text-success mt-1">Payment confirmed for this order.</div>
+              <% } %>
+            </div>
+          <% } %>
+
           <hr />
 
-          <% if (Number(total || 0) > 0) { %>
-            <div class="payment-section mb-4">
-              <div class="section-title">PayPal</div>
-              <div id="paypal-button-container"></div>
-            </div>
-          <% } %>
+          <div id="payment-options" class="<%= paymentLocked ? 'payment-locked' : '' %>">
+            <% if (Number(total || 0) > 0) { %>
+              <div class="payment-section mb-4">
+                <div class="section-title">PayPal</div>
+                <div id="paypal-button-container"></div>
+              </div>
+            <% } %>
 
-          <% if (Number(total || 0) > 0) { %>
-            <div class="payment-section mb-4">
-              <div class="section-title">Stripe</div>
-              <div id="stripe-card-element" class="stripe-card mb-2"></div>
-              <button id="stripe-pay-btn" class="btn btn-dark btn-rounded">Pay with Card</button>
-              <div id="stripe-error" class="text-danger small mt-2"></div>
-            </div>
-          <% } %>
+            <% if (Number(total || 0) > 0) { %>
+              <div class="payment-section mb-4">
+                <div class="section-title">Stripe</div>
+                <div id="stripe-card-element" class="stripe-card mb-2"></div>
+                <button id="stripe-pay-btn" class="btn btn-dark btn-rounded" <%= paymentLocked ? 'disabled' : '' %>>Pay with Card</button>
+                <div id="stripe-error" class="text-danger small mt-2"></div>
+              </div>
+            <% } %>
 
-          <% if (Number(total || 0) > 0) { %>
-          <div class="payment-section mb-4">
-            <div class="section-title">Wallet</div>
-            <div class="wallet-balance small mb-2">Balance: SGD <strong><%= typeof walletBalance !== 'undefined' ? walletBalance : '0.00' %></strong></div>
-              <form method="POST" action="/wallet/pay">
-                <input type="hidden" name="total" value="<%= Number(total || 0).toFixed(2) %>">
-                <input type="hidden" name="originalTotal" value="<%= Number(originalTotal || 0).toFixed(2) %>">
-                <input type="hidden" name="pointsToUse" value="<%= Number(pointsToUse || 0) %>">
-                <button type="submit" class="btn btn-success btn-rounded" <%= Number(walletBalance || 0) < Number(total || 0) ? 'disabled' : '' %>>Pay with Wallet</button>
-              </form>
-            <% if (Number(walletBalance || 0) < Number(total || 0)) { %>
-              <div class="small text-muted mt-1">Insufficient balance - top up first or use PayPal/NETS/Stripe.</div>
+            <% if (Number(total || 0) > 0) { %>
+            <div class="payment-section mb-4">
+              <div class="section-title">Wallet</div>
+              <div class="wallet-balance small mb-2">Balance: SGD <strong><%= typeof walletBalance !== 'undefined' ? walletBalance : '0.00' %></strong></div>
+                <form method="POST" action="/wallet/pay">
+                  <input type="hidden" name="total" value="<%= Number(total || 0).toFixed(2) %>">
+                  <input type="hidden" name="originalTotal" value="<%= Number(originalTotal || 0).toFixed(2) %>">
+                  <input type="hidden" name="pointsToUse" value="<%= Number(pointsToUse || 0) %>">
+                  <button type="submit" class="btn btn-success btn-rounded" <%= (Number(walletBalance || 0) < Number(total || 0) || paymentLocked) ? 'disabled' : '' %>>Pay with Wallet</button>
+                </form>
+              <% if (Number(walletBalance || 0) < Number(total || 0)) { %>
+                <div class="small text-muted mt-1">Insufficient balance - top up first or use PayPal/NETS/Stripe.</div>
+              <% } %>
+            </div>
+            <% } %>
+
+            <% if (Number(total || 0) > 0) { %>
+              <div class="payment-section mb-4">
+                <div class="section-title">NETS</div>
+                <form method="POST" action="/generateNETSQR">
+                  <input type="hidden" name="cartTotal" value="<%= Number(total || 0).toFixed(2) %>" />
+                  <button type="submit" class="btn btn-outline-primary btn-rounded" <%= paymentLocked ? 'disabled' : '' %>>Pay with NETS QR</button>
+                </form>
+              </div>
+            <% } %>
+
+            <% if (Number(total || 0) <= 0) { %>
+              <div class="mb-4">
+                <div class="section-title">Loyalty Points</div>
+                <form method="POST" action="/points/pay">
+                  <button type="submit" class="btn btn-primary" <%= paymentLocked ? 'disabled' : '' %>>Complete Order with Points</button>
+                </form>
+              </div>
             <% } %>
           </div>
-          <% } %>
-
-          <% if (Number(total || 0) > 0) { %>
-            <div class="payment-section mb-4">
-              <div class="section-title">NETS</div>
-              <form method="POST" action="/generateNETSQR">
-                <input type="hidden" name="cartTotal" value="<%= Number(total || 0).toFixed(2) %>" />
-                <button type="submit" class="btn btn-outline-primary btn-rounded">Pay with NETS QR</button>
-              </form>
-            </div>
-          <% } %>
-
-          <% if (Number(total || 0) <= 0) { %>
-            <div class="mb-4">
-              <div class="section-title">Loyalty Points</div>
-              <form method="POST" action="/points/pay">
-                <button type="submit" class="btn btn-primary">Complete Order with Points</button>
-              </form>
-            </div>
-          <% } %>
 
           <div class="mt-3">
             <a href="/checkout" class="btn btn-link">Back to Checkout</a>
@@ -106,8 +132,9 @@
   <script src="https://js.stripe.com/v3/"></script>
 
   <script>
+    const paymentLocked = <%- JSON.stringify(Boolean(paymentAnomaly && paymentAnomaly.flagged && !paymentAnomaly.confirmed)) %>;
     // Render PayPal buttons
-    if (typeof paypal !== 'undefined') {
+    if (!paymentLocked && typeof paypal !== 'undefined') {
       paypal.Buttons({
         createOrder: function(data, actions) {
           return fetch('/api/paypal/create-order', {
@@ -159,7 +186,10 @@
     const stripeError = document.getElementById('stripe-error');
     const stripeCardEl = document.getElementById('stripe-card-element');
 
-    if (stripePublicKey && stripeCardEl && stripePayBtn) {
+    if (stripePayBtn && paymentLocked) {
+      stripePayBtn.disabled = true;
+      if (stripeError) stripeError.textContent = 'Confirm payment to unlock.';
+    } else if (stripePublicKey && stripeCardEl && stripePayBtn) {
       const stripe = Stripe(stripePublicKey);
       const elements = stripe.elements();
       const card = elements.create('card', {
@@ -171,6 +201,10 @@
       card.mount('#stripe-card-element');
 
       stripePayBtn.addEventListener('click', function() {
+        if (paymentLocked) {
+          if (stripeError) stripeError.textContent = 'Confirm payment to unlock.';
+          return;
+        }
         stripePayBtn.disabled = true;
         if (stripeError) stripeError.textContent = '';
 
@@ -180,6 +214,7 @@
         })
         .then(function(res){ return res.json(); })
         .then(function(data){
+          if (data && data.error) throw new Error(data.error);
           if (!data || !data.clientSecret) throw new Error('Missing Stripe client secret');
           return stripe.confirmCardPayment(data.clientSecret, { payment_method: { card: card } });
         })

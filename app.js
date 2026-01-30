@@ -205,6 +205,16 @@ app.get('/admin', checkAuthenticated, checkAdmin, (req, res) => {
     res.render('admin', { user: req.session.user });
 });
 
+// Admin: add product form + submit
+app.get('/addProduct', checkAuthenticated, checkAdmin, userController.addProductForm);
+app.post('/addProduct', checkAuthenticated, checkAdmin, upload.single('image'), userController.addProduct);
+
+// Admin: inventory & product management
+app.get('/inventory', checkAuthenticated, checkAdmin, userController.inventory);
+app.get('/updateProduct/:id', checkAuthenticated, checkAdmin, productController.updateForm);
+app.post('/updateProduct/:id', checkAuthenticated, checkAdmin, upload.single('image'), productController.update);
+app.get('/deleteProduct/:id', checkAuthenticated, checkAdmin, productController.delete);
+
 // -----------------------------
 // --- USER SHOPPING ROUTES ---
 // -----------------------------
@@ -260,6 +270,60 @@ app.get('/payment', checkAuthenticated, (req, res) => {
     const total = Number(req.session.pendingPayment.total || 0);
     const originalTotal = Number(req.session.pendingPayment.originalTotal || total);
     const pointsToUse = Number(req.session.pendingPayment.pointsToUse || 0);
+    const pending = req.session.pendingPayment || {};
+    const isTopup = Boolean(pending.topup);
+
+    const computeAnomaly = (callback) => {
+        if (isTopup || total <= 0) return callback(null);
+        Transaction.getRecentPaymentStats(Number(req.session.user.id), 5, (sErr, stats) => {
+            if (sErr) {
+                console.error('Transaction.getRecentPaymentStats error (payment):', sErr);
+                return callback(null);
+            }
+
+            const avg = Number(stats.avg || 0);
+            const count = Number(stats.count || 0);
+            const max = Number(stats.max || 0);
+            const ratio = avg > 0 ? Number((total / avg).toFixed(2)) : null;
+            const ratioThreshold = 2.5;
+            const minAmount = 30;
+
+            let flagged = false;
+            let reason = null;
+
+            if (count >= 3 && avg >= 10 && total >= minAmount && ratio !== null && ratio >= ratioThreshold) {
+                flagged = true;
+                reason = 'This is significantly higher than your usual spend.';
+            } else if (count < 3 && total >= minAmount) {
+                flagged = true;
+                reason = 'This is a high-value payment for a new profile.';
+            } else if (count >= 1 && max > 0 && total >= (max * 2) && total >= minAmount) {
+                flagged = true;
+                reason = 'This is much higher than your previous highest payment.';
+            }
+
+            const prev = pending.anomaly || null;
+            const sameTotal = prev && Number(prev.total || 0) === total;
+            const confirmed = Boolean(prev && prev.confirmed && sameTotal);
+
+            const anomaly = {
+                flagged,
+                confirmed,
+                total,
+                avg,
+                count,
+                max,
+                ratio,
+                ratioThreshold,
+                minAmount,
+                reason,
+                evaluatedAt: new Date().toISOString()
+            };
+
+            req.session.pendingPayment = { ...pending, anomaly };
+            return callback(anomaly);
+        });
+    };
     // Attempt to include wallet balance for payment page
     try {
         const Wallet = require('./models/Wallet');
@@ -267,29 +331,72 @@ app.get('/payment', checkAuthenticated, (req, res) => {
             const walletBalance = (wErr ? 0 : Number(balance || 0));
             User.getLoyaltyPoints(Number(req.session.user.id), (pErr, points) => {
                 if (pErr) console.error('User.getLoyaltyPoints error (payment):', pErr);
-                return res.render('payment', {
-                    total: total,
-                    originalTotal: originalTotal,
-                    pointsToUse: pointsToUse,
-                    loyaltyPoints: Number(points || 0),
-                    user: req.session.user,
-                    walletBalance: walletBalance.toFixed(2)
+                computeAnomaly((anomaly) => {
+                    return res.render('payment', {
+                        total: total,
+                        originalTotal: originalTotal,
+                        pointsToUse: pointsToUse,
+                        loyaltyPoints: Number(points || 0),
+                        user: req.session.user,
+                        walletBalance: walletBalance.toFixed(2),
+                        paymentAnomaly: anomaly
+                    });
                 });
             });
         });
     } catch (e) {
         User.getLoyaltyPoints(Number(req.session.user.id), (pErr, points) => {
             if (pErr) console.error('User.getLoyaltyPoints error (payment):', pErr);
-            return res.render('payment', {
-                total: total,
-                originalTotal: originalTotal,
-                pointsToUse: pointsToUse,
-                loyaltyPoints: Number(points || 0),
-                user: req.session.user,
-                walletBalance: '0.00'
+            computeAnomaly((anomaly) => {
+                return res.render('payment', {
+                    total: total,
+                    originalTotal: originalTotal,
+                    pointsToUse: pointsToUse,
+                    loyaltyPoints: Number(points || 0),
+                    user: req.session.user,
+                    walletBalance: '0.00',
+                    paymentAnomaly: anomaly
+                });
             });
         });
     }
+});
+
+// Confirm high-value payment (anomaly warning)
+app.post('/payment/confirm-anomaly', checkAuthenticated, (req, res) => {
+    if (!req.session.pendingPayment) {
+        req.flash('error', 'No pending payment found');
+        return res.redirect('/checkout');
+    }
+    const pending = req.session.pendingPayment || {};
+    if (pending.anomaly && pending.anomaly.flagged) {
+        const password = (req.body && req.body.password) ? String(req.body.password) : '';
+        if (!password) {
+            req.flash('error', 'Please enter your password to confirm this payment.');
+            return res.redirect('/payment');
+        }
+
+        const userId = Number(req.session.user.id);
+        connection.query('SELECT id FROM users WHERE id = ? AND password = SHA1(?) LIMIT 1', [userId, password], (err, rows) => {
+            if (err) {
+                console.error('Password check error (confirm anomaly):', err);
+                req.flash('error', 'Unable to verify password. Please try again.');
+                return res.redirect('/payment');
+            }
+            if (!rows || rows.length === 0) {
+                req.flash('error', 'Incorrect password. Payment not confirmed.');
+                return res.redirect('/payment');
+            }
+
+            pending.anomaly.confirmed = true;
+            pending.anomaly.confirmedAt = new Date().toISOString();
+            req.session.pendingPayment = pending;
+            req.flash('success', 'Payment confirmation recorded.');
+            return res.redirect('/payment');
+        });
+        return;
+    }
+    return res.redirect('/payment');
 });
 
 // Wallet routes
@@ -394,7 +501,6 @@ app.get('/manageOrders', checkAuthenticated, checkAdmin, orderController.listOrd
 app.get('/manageOrders/:id', checkAuthenticated, checkAdmin, orderController.viewOrderAdmin);
 app.post('/manageOrders/:id/status', checkAuthenticated, checkAdmin, orderController.updateStatus);
 app.get('/managePayments', checkAuthenticated, checkAdmin, orderController.listPaymentsAdmin);
-app.post('/managePayments/:id/refund-received', checkAuthenticated, checkAdmin, paymentController.markRefundReceived);
 
 // Admin: approve refund for an order (delegated to PaymentController)
 app.post('/manageOrders/:id/refund-approve', checkAuthenticated, checkAdmin, paymentController.refundOrder);

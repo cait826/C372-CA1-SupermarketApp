@@ -14,6 +14,9 @@
 
   html, body { height: 100%; }
   body {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
     background: radial-gradient(1200px 600px at 10% -10%, #d9f2ff 0%, transparent 60%),
                 radial-gradient(900px 500px at 100% 0%, #e6f7ff 0%, transparent 55%),
                 var(--bg);
@@ -51,4 +54,6 @@
   .badge { border-radius: 999px; }
   .topbar, .admin-navbar { background: #0b233f !important; }
   .topbar .nav-link, .admin-navbar .nav-link { color: rgba(255,255,255,0.85) !important; }
+
+  .site-footer { margin-top: auto; }
 </style>

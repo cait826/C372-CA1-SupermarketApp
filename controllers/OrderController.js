@@ -187,10 +187,25 @@ const OrderController = {
             }
 
             const orders = Array.isArray(rows) ? rows : [];
-            if (orders.length === 0) return res.render('manageOrder', { orders: [], user: req.session.user });
+            const q = (req.query && req.query.q) ? String(req.query.q).trim() : '';
+            let filtered = orders;
+            if (q) {
+                const qLower = q.toLowerCase();
+                filtered = orders.filter(o => {
+                    const idMatch = String(o.id || '').includes(qLower);
+                    const userMatch = String(o.username || '').toLowerCase().includes(qLower);
+                    const statusMatch = String(o.status || '').toLowerCase().includes(qLower);
+                    const totalMatch = String(o.total_price || '').toLowerCase().includes(qLower);
+                    return idMatch || userMatch || statusMatch || totalMatch;
+                });
+            }
 
-            let pending = orders.length;
-            orders.forEach(o => {
+            if (filtered.length === 0) {
+                return res.render('manageOrder', { orders: [], user: req.session.user, q });
+            }
+
+            let pending = filtered.length;
+            filtered.forEach(o => {
                 // attach refund info from latest refund-related transaction (provider amount/status)
                 Transaction.findLatestRefundForOrder(o.id, (txErr, txRow) => {
                     if (txErr) {
@@ -230,7 +245,7 @@ const OrderController = {
 
                         pending--;
                         if (pending === 0) {
-                            return res.render('manageOrder', { orders: orders, user: req.session.user });
+                            return res.render('manageOrder', { orders: filtered, user: req.session.user, q });
                         }
                     });
                 });
@@ -1024,7 +1039,15 @@ const OrderController = {
 
         // Accept either a free-text `reason` (from textarea) or a selected `reasonType` from the dropdown.
         // Map known reasonType values to human-readable text when textarea is empty.
-        const rawReason = (req.body && req.body.reason) ? String(req.body.reason).trim() : null;
+        let rawReason = null;
+        if (req.body && typeof req.body.reason !== 'undefined') {
+            if (Array.isArray(req.body.reason)) {
+                const parts = req.body.reason.map(v => String(v || '').trim()).filter(Boolean);
+                rawReason = parts.length ? parts[parts.length - 1] : null;
+            } else {
+                rawReason = String(req.body.reason).trim();
+            }
+        }
         const reasonType = (req.body && req.body.reasonType) ? String(req.body.reasonType).trim() : null;
         let reason = rawReason || null;
         if (!reason && reasonType) {

@@ -138,6 +138,42 @@ const Transaction = {
             if (err) return callback(err);
             return callback(null, rows || []);
         });
+    },
+
+    // Get recent payment stats for a user (for anomaly detection)
+    // Returns { count, avg, min, max, sampleSize }
+    getRecentPaymentStats(userId, limit, callback) {
+        const uid = Number(userId);
+        const lim = Math.max(1, Math.min(20, Number(limit || 5)));
+        if (!uid) return callback(null, { count: 0, avg: 0, min: 0, max: 0, sampleSize: lim });
+
+        const sql = `
+            SELECT AVG(amount) AS avg_amount,
+                   MIN(amount) AS min_amount,
+                   MAX(amount) AS max_amount,
+                   COUNT(*) AS cnt
+            FROM (
+                SELECT amount
+                FROM transactions
+                WHERE users_id = ?
+                  AND payment_provider IN ('paypal','nets','stripe','wallet','points')
+                  AND status IN ('Completed','Succeeded','Success')
+                ORDER BY id DESC
+                LIMIT ?
+            ) t
+        `;
+
+        db.query(sql, [uid, lim], (err, rows) => {
+            if (err) return callback(err);
+            const row = Array.isArray(rows) && rows[0] ? rows[0] : {};
+            return callback(null, {
+                count: Number(row.cnt || 0),
+                avg: Number(row.avg_amount || 0),
+                min: Number(row.min_amount || 0),
+                max: Number(row.max_amount || 0),
+                sampleSize: lim
+            });
+        });
     }
 };
 

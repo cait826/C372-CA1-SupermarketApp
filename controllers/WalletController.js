@@ -70,6 +70,10 @@ const WalletController = {
             req.flash('error', 'No pending payment to pay with wallet');
             return res.redirect('/checkout');
         }
+        if (pendingSnapshot && pendingSnapshot.anomaly && pendingSnapshot.anomaly.flagged && !pendingSnapshot.anomaly.confirmed) {
+            req.flash('error', 'Please confirm the high-value payment before proceeding.');
+            return res.redirect('/payment');
+        }
 
         Wallet.debit(userId, amount, { type: 'purchase', provider: 'wallet' }, (dErr) => {
             if (dErr) {

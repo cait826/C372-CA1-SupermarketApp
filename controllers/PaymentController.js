@@ -30,6 +30,25 @@ const applyLoyaltyPoints = (userId, pendingPayment, fallbackAmount, done) => {
     });
 };
 
+const hasUnconfirmedAnomaly = (req) => {
+    const pending = req && req.session && req.session.pendingPayment ? req.session.pendingPayment : null;
+    if (!pending || pending.topup) return false;
+    const anomaly = pending.anomaly;
+    return Boolean(anomaly && anomaly.flagged && !anomaly.confirmed);
+};
+
+const blockIfAnomaly = (req, res, opts) => {
+    if (!hasUnconfirmedAnomaly(req)) return false;
+    const message = 'Please confirm the high-value payment before proceeding.';
+    if (opts && opts.json) {
+        res.status(409).json({ error: message, code: 'PAYMENT_ANOMALY_CONFIRMATION_REQUIRED' });
+    } else {
+        req.flash('error', message);
+        res.redirect('/payment');
+    }
+    return true;
+};
+
 const PaymentController = {
     // Admin: refund an order (tries providers then falls back to manual)
     async refundOrder(req, res) {
@@ -41,9 +60,7 @@ const PaymentController = {
         const orderId = parseInt(req.params.id, 10);
         if (Number.isNaN(orderId)) return res.status(400).send('Invalid order id');
 
-        // Find latest refund_request reason (if any) and detect if admin chose wallet credit or forced provider
-        const creditToWallet = Boolean(req.body && (req.body.creditToWallet === '1' || req.body.creditToWallet === 'true'));
-        const forceProvider = (req.body && req.body.forceProvider) ? String(req.body.forceProvider).toLowerCase() : null;
+        // Find latest refund_request reason (if any)
         Transaction.findLatestByOrder(orderId, 'refund_request', (rErr, rRow) => {
             if (rErr) console.error('Transaction.findLatestByOrder (refund_request) error:', rErr);
             const refundReason = (rRow && (rRow.reason || rRow.provider_payer_id)) || null;
@@ -125,72 +142,10 @@ const PaymentController = {
                     });
             };
 
-            // If admin explicitly chooses NETS, refund via NETS only
-            if (forceProvider === 'nets') {
-                return Transaction.findLatestByOrder(orderId, 'nets', (netsErr, netsTx) => {
-                    if (netsErr) {
-                        console.error('Transaction.findLatestByOrder (nets) error:', netsErr);
-                        req.flash('error', 'No NETS transaction found for this order');
-                        return res.redirect('/managePayments');
-                    }
-                    return handleNetsRefund(netsTx);
-                });
-            }
-
             // Try PayPal refund first
             Transaction.findLatestByOrder(orderId, 'paypal', (txErr, txRow) => {
                 if (txErr) {
                     console.error('Transaction.findLatestByOrder (paypal) error:', txErr);
-                }
-
-                if (creditToWallet) {
-                    // Credit buyer's wallet for the requested refund amount
-                    try {
-                        const Wallet = require('../models/Wallet');
-                        // Resolve order owner and amount
-                        const OrderModel = require('../models/Order');
-                        OrderModel.getById(orderId, (gErr, result) => {
-                            if (gErr || !result || !result.order) {
-                                console.error('Failed to load order for wallet credit:', gErr);
-                                return handleManual();
-                            }
-                            const buyerId = result.order.userId || result.order.users_id || null;
-                            const amt = requestedAmount || Number(result.order.refundAmount || result.order.total_price || 0) || 0;
-                            if (!buyerId || !amt) return handleManual();
-
-                            Wallet.credit(buyerId, amt, { type: 'refund', provider: 'wallet', provider_ref: null, metadata: { approvedBy: req.session.user.id } }, (wErr) => {
-                                if (wErr) console.error('Wallet.credit error for refund:', wErr);
-
-                                const refundTx = {
-                                    order_id: orderId,
-                                    users_id: buyerId,
-                                    payment_provider: 'wallet',
-                                    provider_order_id: null,
-                                    provider_payer_id: null,
-                                    amount: amt,
-                                    currency: 'SGD',
-                                    status: 'Completed',
-                                    reason: refundReason || 'Refund credited to wallet'
-                                };
-
-                                Transaction.create(refundTx, (createErr) => {
-                                    if (createErr) console.error('Failed to record wallet refund transaction:', createErr);
-                                    return Order.approveRefund(orderId, (apErr) => {
-                                        if (apErr) {
-                                            console.error('Order.approveRefund error after wallet credit:', apErr);
-                                            return res.status(500).send('Failed to approve refund');
-                                        }
-                                        markRefundRequestFulfilled(orderId);
-                                        return res.redirect('/manageOrders');
-                                    });
-                                });
-                            });
-                        });
-                    } catch (e) {
-                        console.error('Error during wallet credit flow:', e);
-                        return handleManual();
-                    }
-                    return;
                 }
 
                 if (txRow && txRow.provider_order_id) {
@@ -438,6 +393,7 @@ const PaymentController = {
     // Create PayPal order (used by client to begin checkout)
     async createPaypalOrder(req, res) {
         try {
+            if (blockIfAnomaly(req, res, { json: true })) return;
             const amount = req.session.pendingPayment && req.session.pendingPayment.total;
             if (!amount) return res.status(400).json({ error: 'No pending payment amount' });
 
@@ -542,6 +498,7 @@ const PaymentController = {
 
     // Generate NETS QR (delegates to service)
     async generateNetsQr(req, res) {
+        if (blockIfAnomaly(req, res)) return;
         return require('../services/nets').generateQrCode(req, res);
     },
 
@@ -549,6 +506,7 @@ const PaymentController = {
     async createStripePaymentIntent(req, res) {
         try {
             if (!req.session || !req.session.user) return res.status(401).json({ error: 'Unauthorized' });
+            if (blockIfAnomaly(req, res, { json: true })) return;
             const pending = req.session.pendingPayment;
             const amount = pending && pending.total ? Number(pending.total) : 0;
             if (!amount || amount <= 0) return res.status(400).json({ error: 'No pending payment amount' });
@@ -649,6 +607,7 @@ const PaymentController = {
     async payWithPoints(req, res) {
         try {
             if (!req.session || !req.session.user) return res.status(401).send('Unauthorized');
+            if (blockIfAnomaly(req, res)) return;
             if (!req.session.pendingPayment) {
                 req.flash('error', 'No pending payment found');
                 return res.redirect('/checkout');

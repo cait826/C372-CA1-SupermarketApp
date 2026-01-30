@@ -30,32 +30,7 @@
   <%- include('./partials/theme') %>
 </head>
 <body>
-    <nav class="navbar navbar-expand-sm bg-dark navbar-dark">
-      <div class="container-fluid">
-        <a class="navbar-brand" href="<%= user ? (user.role === 'admin' ? '/admin' : '/user-dashboard') : '/' %>">Supermarket App</a>
-        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#collapsibleNavbar">
-          <span class="navbar-toggler-icon"></span>
-        </button>
-        <div class="collapse navbar-collapse" id="collapsibleNavbar">
-          <ul class="navbar-nav me-auto">
-            <li class="nav-item">
-              <a class="nav-link" href="/cart" style="color: #4a9eff;">View Cart</a>
-            </li>
-            <li class="nav-item">
-              <a class="nav-link" href="/favorites" style="color: #4a9eff;">Your Favorites</a>
-            </li>
-            <li class="nav-item">
-              <a class="nav-link" href="/logout" style="color: #4a9eff;">Logout</a>
-            </li>
-          </ul>
-
-          <!-- Dark mode toggle button (client-side only) -->
-          <div class="d-flex align-items-center">
-            <button id="darkModeToggle" class="btn btn-outline-light btn-sm me-2" title="Toggle dark mode">🌙 Dark Mode</button>
-          </div>
-        </div>
-      </div>
-    </nav>
+    <%- include('./partials/user_nav') %>
 
   <div class="container py-4">
     <% if (user) { %>
@@ -65,12 +40,6 @@
     <!-- Refund summary removed from shopping page; refunds appear only in Refund History -->
     <div class="text-center"><h2>Products from Supermarket</h2></div>
     
-    <div class="mb-4 text-center">
-      <a href="/order_history" class="btn btn-lg btn-outline-primary">View your order history</a>
-      <a href="/refunds" class="btn btn-lg btn-outline-secondary ms-3">View refund history</a>
-    </div>
-    <br>
-
     <!-- search function (unchanged) -->
      <form action="/products/search" method="GET" class="search-form mb-3 d-flex gap-2">
       <input 
@@ -149,6 +118,7 @@
     (function(){
       const body = document.body;
       const btn = document.getElementById('darkModeToggle');
+      if (!btn) return;
 
       function applyTheme(isDark) {
         if (isDark) {

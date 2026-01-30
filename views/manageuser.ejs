@@ -52,9 +52,14 @@
     .users-table {
       width:100%;
       border-radius: var(--card-radius);
-      overflow:hidden;
+      overflow: hidden;
       box-shadow: 0 8px 24px rgba(16,24,40,0.06);
       background:#fff;
+    }
+    .users-table table { min-width: 980px; }
+
+    .users-table .table-responsive {
+      overflow-x: auto;
     }
 
     .users-table thead th {
@@ -196,8 +201,9 @@
 
           <div class="p-3">
             <% if (users && users.length > 0) { %>
-              <div class="table-responsive users-table">
-                <table class="table align-middle mb-0">
+              <div class="users-table">
+                <div class="table-responsive">
+                  <table class="table align-middle mb-0">
                   <thead>
                     <tr>
                       <th class="text-start">ID</th>
@@ -211,30 +217,28 @@
                     </tr>
                   </thead>
                   <tbody>
-                    <% users.forEach(user => { %>
+                    <% users.forEach(user => { const formId = 'editUser-' + user.id; %>
                       <tr>
-                        <!-- Edit Form (kept identical) -->
-                        <form action="/promoteUser/<%= user.id %>" method="POST" class="w-100 d-flex">
                           <td style="width:6%;"><%= user.id %></td>
 
                           <td style="min-width:160px;">
-                            <input name="username" class="form-control form-control-sm" value="<%= user.username %>" required />
+                            <input form="<%= formId %>" name="username" class="form-control form-control-sm" value="<%= user.username %>" required />
                           </td>
 
                           <td style="min-width:200px;">
-                            <input name="email" class="form-control form-control-sm" value="<%= user.email %>" required />
+                            <input form="<%= formId %>" name="email" class="form-control form-control-sm" value="<%= user.email %>" required />
                           </td>
 
                           <td style="min-width:180px;">
-                            <input name="address" class="form-control form-control-sm" value="<%= user.address %>" required />
+                            <input form="<%= formId %>" name="address" class="form-control form-control-sm" value="<%= user.address %>" required />
                           </td>
 
                           <td style="width:110px;">
-                            <input name="contact" class="form-control form-control-sm" value="<%= user.contact %>" required />
+                            <input form="<%= formId %>" name="contact" class="form-control form-control-sm" value="<%= user.contact %>" required />
                           </td>
 
                           <td style="width:130px;">
-                            <select name="role" class="form-select form-select-sm">
+                            <select form="<%= formId %>" name="role" class="form-select form-select-sm">
                               <option value="user" <%= user.role === 'user' ? 'selected' : '' %>>user</option>
                               <option value="admin" <%= user.role === 'admin' ? 'selected' : '' %>>admin</option>
                             </select>
@@ -252,10 +256,11 @@
                           </td>
 
                           <td class="text-end" style="width:210px;">
-                            <button type="submit" class="btn btn-save btn-sm action-btn me-2">
-                              <i class="bi bi-save2-fill me-1"></i> Save
-                            </button>
-                        </form>
+                            <form id="<%= formId %>" action="/promoteUser/<%= user.id %>" method="POST" class="d-inline">
+                              <button type="submit" class="btn btn-save btn-sm action-btn me-2">
+                                <i class="bi bi-save2-fill me-1"></i> Save
+                              </button>
+                            </form>
 
                         <!-- Delete Button (keeps action and confirmation) -->
                         <form action="/deleteUser/<%= user.id %>" method="POST" class="d-inline" onsubmit="return confirm('Delete this user?');">
@@ -267,7 +272,8 @@
                       </tr>
                     <% }) %>
                   </tbody>
-                </table>
+                  </table>
+                </div>
               </div>
             <% } else { %>
               <div class="text-center py-4">

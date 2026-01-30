@@ -23,21 +23,7 @@
   <%- include('./partials/theme') %>
 </head>
 <body>
-  <nav class="navbar navbar-expand-sm navbar-dark" style="background:linear-gradient(90deg,#0b233f,#0b2540);">
-    <div class="container page-container">
-      <a class="navbar-brand" href="/shopping" style="background:#fff;color:#0b2540;padding:.35rem .75rem;border-radius:8px;font-weight:700">🛒 Supermarket App</a>
-      <div class="collapse navbar-collapse">
-        <ul class="navbar-nav ms-auto">
-          <li class="nav-item"><a class="nav-link" href="/shopping">Shopping</a></li>
-          <li class="nav-item"><a class="nav-link" href="/favorites">Favorites</a></li>
-          <li class="nav-item"><a class="nav-link" href="/cart">Cart</a></li>
-          <li class="nav-item"><a class="nav-link" href="/order_history">Orders</a></li>
-          <li class="nav-item"><a class="nav-link" href="/refunds">Refunds</a></li>
-          <li class="nav-item"><a class="nav-link" href="/logout">Logout</a></li>
-        </ul>
-      </div>
-    </div>
-  </nav>
+  <%- include('./partials/user_nav') %>
 
   <div class="page-container" style="flex:1">
     <div class="dashboard-header d-flex justify-content-between align-items-center">
